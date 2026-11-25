@@ -5,6 +5,7 @@ members = [
 	"crates/renderer",
 	"crates/rpc",
 	"crates/sarthi",
+	"crates/text",
 	"crates/xtask",
 ]
 resolver = "3"
@@ -50,6 +51,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Clipboard access through the window's display: on Wayland it uses the window's connection, which works on every
 # compositor.
 window_clipboard = "0.5"
+fontdb = "0.24"
+harfrust = "0.16"
+swash = "0.2"
 
 [workspace.package]
 version = "0.1.0"

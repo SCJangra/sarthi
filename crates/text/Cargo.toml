@@ -1,0 +1,12 @@
+[package]
+name = "sarthi-text"
+version = { workspace = true }
+edition = { workspace = true }
+
+[dependencies]
+fontdb = { workspace = true }
+harfrust = { workspace = true }
+swash = { workspace = true }
+
+[lints]
+workspace = true
