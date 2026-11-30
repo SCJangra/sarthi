@@ -1,6 +1,6 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
     flake-utils = {
       url = "github:numtide/flake-utils";
@@ -27,10 +27,10 @@
         libxkbcommon
         vulkan-loader
         libGL
-        xorg.libX11
-        xorg.libXcursor
-        xorg.libXrandr
-        xorg.libXi
+        libX11
+        libXcursor
+        libXrandr
+        libXi
       ];
 
       # `cargo xtask docs` renders the help file with pandoc's vimdoc writer, new in 3.8.1, which nixpkgs doesn't have
