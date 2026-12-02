@@ -5,7 +5,7 @@ use rustc_hash::FxHashMap;
 use super::FontError;
 use super::face::FaceId;
 use super::faces::{Bundled, Faces};
-use super::metrics::{CellSize, EmMetrics, LineMetrics, TextSize};
+use super::{CellSize, EmMetrics, LineMetrics, TextSize};
 
 /// Fonts chosen to draw text with, at a size, and what's known about them.
 pub(crate) struct FontSet {

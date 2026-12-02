@@ -3,45 +3,13 @@
 //! the cell exactly, which leaves gaps in boxes and bars. Drawn from the cell size in whole pixels, every line runs
 //! from edge to edge at the same position in every cell, so neighbours meet seamlessly.
 
+mod band;
+mod weight;
+
+use band::Band;
+use weight::Weight;
+
 use zeno::{Cap, Command, Fill, Mask, PathBuilder, Stroke};
-
-/// Line weight of one arm of a box drawing character.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Weight {
-	None,
-	Light,
-	Heavy,
-	Double,
-}
-
-/// Where the lines of two opposite arms (up and down, or left and right) lie across the cell.
-struct Band {
-	/// The pixels all their lines cover, `start..end`.
-	start: u32,
-	end: u32,
-
-	/// Whether either arm is double, and where the first and second line of a double arm start.
-	double: bool,
-	first: u32,
-	second: u32,
-}
-
-impl Band {
-	/// The band of arms `a` and `b` across `size` pixels. Without either, it's where a light line would be.
-	fn new(canvas: &Canvas, size: u32, a: Weight, b: Weight) -> Self {
-		let thickness = canvas.thickness(a).max(canvas.thickness(b)).max(canvas.light);
-		let start = Canvas::centered(size, thickness);
-		let first = Canvas::centered(size, 3 * canvas.light);
-
-		Self {
-			start,
-			end: start + thickness,
-			double: a == Weight::Double || b == Weight::Double,
-			first,
-			second: first + 2 * canvas.light,
-		}
-	}
-}
 
 /// An alpha mask of one cell, drawn in whole pixels.
 pub(crate) struct Canvas {
@@ -356,139 +324,6 @@ impl Canvas {
 			'\u{E0B9}' | '\u{E0BF}' => self.stroke(&polyline(&[[0.0, 0.0], [w, h]]), thin),
 			_ => self.stroke(&polyline(&[[w, 0.0], [0.0, h]]), thin),
 		}
-	}
-}
-
-impl Weight {
-	/// The arms of a box drawing line character, up, right, down, left, from a table entry like `".lh."`: `.` none,
-	/// `l` light, `h` heavy, `d` double.
-	fn arms(code: &str) -> [Weight; 4] {
-		let mut arms = [Weight::None; 4];
-		for (arm, c) in arms.iter_mut().zip(code.chars()) {
-			*arm = match c {
-				'l' => Weight::Light,
-				'h' => Weight::Heavy,
-				'd' => Weight::Double,
-				_ => Weight::None,
-			};
-		}
-		arms
-	}
-
-	/// Arms (up, right, down, left) of the box drawing characters made of lines, by code point.
-	fn line_arms(c: char) -> Option<&'static str> {
-		Some(match c {
-			'─' => ".l.l",
-			'━' => ".h.h",
-			'│' => "l.l.",
-			'┃' => "h.h.",
-			'┌' => ".ll.",
-			'┍' => ".hl.",
-			'┎' => ".lh.",
-			'┏' => ".hh.",
-			'┐' => "..ll",
-			'┑' => "..lh",
-			'┒' => "..hl",
-			'┓' => "..hh",
-			'└' => "ll..",
-			'┕' => "lh..",
-			'┖' => "hl..",
-			'┗' => "hh..",
-			'┘' => "l..l",
-			'┙' => "l..h",
-			'┚' => "h..l",
-			'┛' => "h..h",
-			'├' => "lll.",
-			'┝' => "lhl.",
-			'┞' => "hll.",
-			'┟' => "llh.",
-			'┠' => "hlh.",
-			'┡' => "hhl.",
-			'┢' => "lhh.",
-			'┣' => "hhh.",
-			'┤' => "l.ll",
-			'┥' => "l.lh",
-			'┦' => "h.ll",
-			'┧' => "l.hl",
-			'┨' => "h.hl",
-			'┩' => "h.lh",
-			'┪' => "l.hh",
-			'┫' => "h.hh",
-			'┬' => ".lll",
-			'┭' => ".llh",
-			'┮' => ".hll",
-			'┯' => ".hlh",
-			'┰' => ".lhl",
-			'┱' => ".lhh",
-			'┲' => ".hhl",
-			'┳' => ".hhh",
-			'┴' => "ll.l",
-			'┵' => "ll.h",
-			'┶' => "lh.l",
-			'┷' => "lh.h",
-			'┸' => "hl.l",
-			'┹' => "hl.h",
-			'┺' => "hh.l",
-			'┻' => "hh.h",
-			'┼' => "llll",
-			'┽' => "lllh",
-			'┾' => "lhll",
-			'┿' => "lhlh",
-			'╀' => "hlll",
-			'╁' => "llhl",
-			'╂' => "hlhl",
-			'╃' => "hllh",
-			'╄' => "hhll",
-			'╅' => "llhh",
-			'╆' => "lhhl",
-			'╇' => "hhlh",
-			'╈' => "lhhh",
-			'╉' => "hlhh",
-			'╊' => "hhhl",
-			'╋' => "hhhh",
-			'═' => ".d.d",
-			'║' => "d.d.",
-			'╒' => ".dl.",
-			'╓' => ".ld.",
-			'╔' => ".dd.",
-			'╕' => "..ld",
-			'╖' => "..dl",
-			'╗' => "..dd",
-			'╘' => "ld..",
-			'╙' => "dl..",
-			'╚' => "dd..",
-			'╛' => "l..d",
-			'╜' => "d..l",
-			'╝' => "d..d",
-			'╞' => "ldl.",
-			'╟' => "dld.",
-			'╠' => "ddd.",
-			'╡' => "l.ld",
-			'╢' => "d.dl",
-			'╣' => "d.dd",
-			'╤' => ".dld",
-			'╥' => ".ldl",
-			'╦' => ".ddd",
-			'╧' => "ld.d",
-			'╨' => "dl.l",
-			'╩' => "dd.d",
-			'╪' => "ldld",
-			'╫' => "dldl",
-			'╬' => "dddd",
-			'╴' => "...l",
-			'╵' => "l...",
-			'╶' => ".l..",
-			'╷' => "..l.",
-			'╸' => "...h",
-			'╹' => "h...",
-			'╺' => ".h..",
-			'╻' => "..h.",
-			'╼' => ".h.l",
-			'╽' => "l.h.",
-			'╾' => ".l.h",
-			'╿' => "h.l.",
-			_ => return None,
-		})
 	}
 }
 

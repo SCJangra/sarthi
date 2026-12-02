@@ -1,19 +1,25 @@
 //! The fonts text is drawn with, in sets. Each set is the fonts of a list of families at a size, and the system's fonts
 //! stand in for characters a set doesn't have.
 
+mod cell_size;
+mod em_metrics;
 mod error;
 mod face;
 mod faces;
 mod id;
-mod metrics;
+mod line_metrics;
 mod set;
+mod text_size;
 
+pub use cell_size::CellSize;
+pub(crate) use em_metrics::EmMetrics;
 pub use error::FontError;
 pub(crate) use face::{FaceId, LoadedFace};
 use faces::Faces;
 pub use id::FontId;
-pub use metrics::{CellSize, LineMetrics, TextSize, UnderlineSize};
+pub use line_metrics::LineMetrics;
 pub(crate) use set::{FontSet, Run};
+pub use text_size::{TextSize, UnderlineSize};
 
 /// The fonts text is drawn with, in sets.
 ///
