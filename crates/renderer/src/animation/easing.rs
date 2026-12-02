@@ -1,6 +1,7 @@
 //! The shape of an eased motion: how far along the way a value is at each point in time.
 
-/// The shape of a [`Motion::Ease`]: how far along the way the value is at each point in time.
+/// The shape of a [`Motion::Ease`](crate::Motion::Ease), which says how far along the way the value is at each point
+/// in time.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Easing {
 	/// At constant speed.
