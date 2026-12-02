@@ -7,13 +7,13 @@ use std::time::Instant;
 use arrayvec::ArrayString;
 use text::{Fonts, LineMetrics};
 
+use crate::animation::cursor::{CursorAnimation, cursor_rect};
+use crate::animation::scroll::{ScrollAnimations, SlidingRegion};
 use crate::color::{rgba, wgpu_color};
-use crate::cursor::{CursorAnimation, cursor_rect};
 use crate::quad::{
 	FrameQuads, Quad, QuadPipeline, area_shadow, cell_backgrounds, cell_decorations, cursor_quad, outline_quad,
 	padding_quads,
 };
-use crate::scroll::{ScrollAnimations, SlidingRegion};
 use crate::shape::ShapePipeline;
 use crate::stencil;
 use crate::text_pipeline::TextPipeline;
@@ -598,8 +598,8 @@ mod tests {
 	use arrayvec::ArrayString;
 
 	use super::{PieceKind, draw_layers, layer_quads, pieces};
+	use crate::animation::scroll::ScrollAnimations;
 	use crate::quad::{FrameQuads, QuadPipeline};
-	use crate::scroll::ScrollAnimations;
 	use crate::shape::ShapePipeline;
 	use crate::text_pipeline::TextPipeline;
 	use text::{CellSize, FontId, Fonts};
