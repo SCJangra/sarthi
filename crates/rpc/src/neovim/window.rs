@@ -95,6 +95,18 @@ impl<'de> Deserialize<'de> for Bytes {
 	}
 }
 
+impl Window {
+	/// A window from Lua's handle, which is a plain number.
+	pub(crate) fn from_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		i64::deserialize(deserializer).map(Window)
+	}
+
+	/// A window from Lua's handle, if there is one.
+	pub(crate) fn from_optional_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Self>, D::Error> {
+		Option::<i64>::deserialize(deserializer).map(|handle| handle.map(Window))
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use rmpv::Value;

@@ -4,7 +4,6 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::Window;
-use crate::sarthi::notifications::optional_window_number;
 
 /// Where Sarthi places an external window, over Neovim's screen (`sarthi.place`).
 ///
@@ -25,7 +24,7 @@ pub struct WindowPlace {
 	pub relative: Option<PlaceRelative>,
 
 	/// The window it's relative to, for `relative = 'win'`; the current window if left out, like for floats.
-	#[serde(deserialize_with = "optional_window_number")]
+	#[serde(deserialize_with = "Window::from_optional_number")]
 	pub win: Option<Window>,
 
 	/// The corner at `row`, `col`.

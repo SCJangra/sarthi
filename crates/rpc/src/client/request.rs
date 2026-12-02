@@ -47,7 +47,7 @@ impl Responder {
 			rmp_serde::to_vec_named(&OutgoingRpcMessage::Response { id, result })
 				.map_err(|err| format!("Couldn't encode the response: {err}"))
 		});
-		self.send(response.unwrap_or_else(|message| error_response(id, message)));
+		self.send(response.unwrap_or_else(|message| Responder::error_response(id, message)));
 	}
 
 	fn send(&self, response: Vec<u8>) {
@@ -61,12 +61,14 @@ impl Drop for Responder {
 	fn drop(&mut self) {
 		if !self.answered {
 			tracing::warn!("Request {} from Neovim not answered", self.id);
-			self.send(error_response(self.id, String::from("not handled")));
+			self.send(Responder::error_response(self.id, String::from("not handled")));
 		}
 	}
 }
 
-fn error_response(id: u32, message: String) -> Vec<u8> {
-	rmp_serde::to_vec_named(&OutgoingRpcMessage::<()>::ErrorResponse { id, message })
-		.expect("an id and a string always encode")
+impl Responder {
+	fn error_response(id: u32, message: String) -> Vec<u8> {
+		rmp_serde::to_vec_named(&OutgoingRpcMessage::<()>::ErrorResponse { id, message })
+			.expect("an id and a string always encode")
+	}
 }

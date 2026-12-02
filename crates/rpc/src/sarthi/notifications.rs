@@ -3,8 +3,8 @@
 
 #![allow(missing_docs, reason = "the arguments of sarthi's Lua API, which `runtime/lua/sarthi/api.lua` documents")]
 
+use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde::{Deserialize, Deserializer};
 use smart_default::SmartDefault;
 
 use crate::{Window, WindowOptions};
@@ -20,7 +20,7 @@ pub struct CmdheightChangedArgs {
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct WinClosedArgs {
-	#[serde(deserialize_with = "window_number")]
+	#[serde(deserialize_with = "Window::from_number")]
 	pub win: Window,
 }
 
@@ -34,7 +34,7 @@ pub struct WinScrolledArgs {
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ScrolledWindow {
-	#[serde(deserialize_with = "window_number")]
+	#[serde(deserialize_with = "Window::from_number")]
 	pub win: Window,
 
 	/// Of the buffer the window shows.
@@ -55,7 +55,7 @@ pub struct FloatsChangedArgs {
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct FloatWindow {
-	#[serde(deserialize_with = "window_number")]
+	#[serde(deserialize_with = "Window::from_number")]
 	pub win: Window,
 
 	/// Of the buffer the window shows.
@@ -80,7 +80,7 @@ pub struct FloatWindow {
 	pub background: Option<u32>,
 
 	/// The floating window it's attached to (`relative = 'win'`), like a scrollbar to its menu.
-	#[serde(default, deserialize_with = "optional_window_number")]
+	#[serde(default, deserialize_with = "Window::from_optional_number")]
 	pub parent: Option<Window>,
 }
 
@@ -93,15 +93,6 @@ pub enum WindowVariable {
 	#[default]
 	Options(WindowOptions),
 	Invalid(IgnoredAny),
-}
-
-/// Lua's window handles are plain numbers.
-pub(crate) fn window_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Window, D::Error> {
-	i64::deserialize(deserializer).map(Window)
-}
-
-pub(crate) fn optional_window_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Window>, D::Error> {
-	Option::<i64>::deserialize(deserializer).map(|handle| handle.map(Window))
 }
 
 #[cfg(test)]

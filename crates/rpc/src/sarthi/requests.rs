@@ -12,7 +12,6 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use crate::sarthi::notifications::window_number;
 use crate::{Buffer, DeserializeTaggedEnum, Register, Settings, Window, WindowConfig};
 
 /// What Lua asks of Sarthi: a variant each, named like its Rust method in snake case. Those with `x-lua` are the Lua
@@ -125,7 +124,7 @@ pub struct NvimOpenWinArgs {
 #[cfg_attr(test, derive(PartialEq))]
 pub struct NvimWinSetConfigArgs {
 	/// The window, or 0 for the current one.
-	#[serde(deserialize_with = "window_number")]
+	#[serde(deserialize_with = "Window::from_number")]
 	pub win: Window,
 
 	/// Neovim's window config, with a `sarthi` table in it.
@@ -138,7 +137,7 @@ pub struct NvimWinSetConfigArgs {
 #[cfg_attr(test, derive(PartialEq))]
 pub struct NvimWinGetConfigArgs {
 	/// The window, or 0 for the current one.
-	#[serde(deserialize_with = "window_number")]
+	#[serde(deserialize_with = "Window::from_number")]
 	pub win: Window,
 }
 
