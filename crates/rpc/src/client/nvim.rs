@@ -367,10 +367,16 @@ mod tests {
 
 	use super::{EXIT_TIMEOUT, Nvim};
 
+	/// An embedded Neovim that doesn't touch the user's config, ShaDa or swap files, or `None` on a machine without
+	/// `nvim`, where the test is skipped.
+	fn start() -> Option<(Nvim, impl Sized)> {
+		let started = Nvim::start(OsStr::new("nvim"), &["--clean", "-i", "NONE", "-n"], None);
+		started.inspect_err(|error| eprintln!("skipped: no nvim ({error})")).ok()
+	}
+
 	#[test]
 	fn drop_waits_for_neovim_to_exit() {
-		// Isolated from the user's config and ShaDa.
-		let (nvim, _messages) = Nvim::start(OsStr::new("nvim"), &["--clean", "-i", "NONE", "-n"], None).unwrap();
+		let Some((nvim, _messages)) = start() else { return };
 		let pid = nvim.process.0.id();
 
 		let start = Instant::now();
@@ -383,7 +389,7 @@ mod tests {
 
 	#[test]
 	fn show_error() {
-		let (nvim, _messages) = Nvim::start(OsStr::new("nvim"), &["--clean", "-i", "NONE", "-n"], None).unwrap();
+		let Some((nvim, _messages)) = start() else { return };
 		nvim.show_error("guifont: font not found: X").unwrap();
 		// Neovim handles the notification first, then this call.
 		let error: String = nvim.exec_lua("return vim.v.errmsg", ()).unwrap();
@@ -395,7 +401,7 @@ mod tests {
 
 	#[test]
 	fn channel_and_set_var() {
-		let (nvim, _messages) = Nvim::start(OsStr::new("nvim"), &["--clean", "-i", "NONE", "-n"], None).unwrap();
+		let Some((nvim, _messages)) = start() else { return };
 		// The channel Neovim says we're on is the one Lua sees for us.
 		let channel = nvim.channel().unwrap();
 		let listed: u64 = nvim
@@ -418,7 +424,7 @@ mod tests {
 		use crate::{UiAttachParams, UiOptions};
 
 		// With a UI, as sarthi is: without one, Neovim answers its own question.
-		let (mut nvim, _messages) = Nvim::start(OsStr::new("nvim"), &["--clean", "-i", "NONE", "-n"], None).unwrap();
+		let Some((mut nvim, _messages)) = start() else { return };
 		let options = UiOptions { ext_linegrid: true, ..UiOptions::default() };
 		nvim.ui_attach(UiAttachParams { width: 40, height: 10, options }).unwrap();
 		nvim.exec_lua::<()>("vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'unsaved' })", ())

@@ -297,19 +297,21 @@ mod tests {
 		result.recv_timeout(Duration::from_secs(5)).ok()
 	}
 
-	/// Starts an embedded Neovim that doesn't touch the user's config, ShaDa or swap files.
-	fn spawn_nvim() -> std::process::Child {
+	/// Starts an embedded Neovim that doesn't touch the user's config, ShaDa or swap files, or returns `None` on a
+	/// machine without `nvim`, where the test is skipped.
+	fn spawn_nvim() -> Option<std::process::Child> {
 		std::process::Command::new("nvim")
 			.args(["--embed", "--clean", "-i", "NONE", "-n"])
 			.stdin(std::process::Stdio::piped())
 			.stdout(std::process::Stdio::piped())
 			.spawn()
-			.unwrap()
+			.inspect_err(|error| eprintln!("skipped: no nvim ({error})"))
+			.ok()
 	}
 
 	#[test]
 	fn call() {
-		let mut nvim = spawn_nvim();
+		let Some(mut nvim) = spawn_nvim() else { return };
 
 		let stdin = nvim.stdin.take().unwrap();
 		let stdout = nvim.stdout.take().unwrap();
@@ -326,7 +328,7 @@ mod tests {
 
 	#[test]
 	fn notify() {
-		let mut nvim = spawn_nvim();
+		let Some(mut nvim) = spawn_nvim() else { return };
 
 		let stdin = nvim.stdin.take().unwrap();
 		let stdout = nvim.stdout.take().unwrap();
@@ -354,7 +356,7 @@ mod tests {
 
 	#[test]
 	fn answer_unhandled_request_with_an_error() {
-		let mut nvim = spawn_nvim();
+		let Some(mut nvim) = spawn_nvim() else { return };
 
 		let stdin = nvim.stdin.take().unwrap();
 		let stdout = nvim.stdout.take().unwrap();
@@ -376,7 +378,7 @@ mod tests {
 
 	#[test]
 	fn answer_request() {
-		let mut nvim = spawn_nvim();
+		let Some(mut nvim) = spawn_nvim() else { return };
 
 		let stdin = nvim.stdin.take().unwrap();
 		let stdout = nvim.stdout.take().unwrap();
@@ -401,7 +403,7 @@ mod tests {
 
 	#[test]
 	fn answer_mismatched_arguments_with_the_error() {
-		let mut nvim = spawn_nvim();
+		let Some(mut nvim) = spawn_nvim() else { return };
 
 		let stdin = nvim.stdin.take().unwrap();
 		let stdout = nvim.stdout.take().unwrap();
@@ -423,7 +425,7 @@ mod tests {
 
 	#[test]
 	fn call_nvim_ui_attach() {
-		let mut nvim = spawn_nvim();
+		let Some(mut nvim) = spawn_nvim() else { return };
 
 		let stdin = nvim.stdin.take().unwrap();
 		let stdout = nvim.stdout.take().unwrap();
