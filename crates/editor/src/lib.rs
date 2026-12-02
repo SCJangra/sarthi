@@ -6,20 +6,15 @@ pub mod compositor;
 pub mod cursor;
 mod decoration;
 mod editor;
-pub mod external;
 pub mod grid;
 pub mod highlight;
-mod layers;
 mod motion;
-mod pointer;
 pub mod preedit;
-mod redraw;
-mod shadows;
+mod screen;
 #[cfg(test)]
-mod tests;
+mod test_events;
 
 pub use crate::decoration::{FloatStyle, OutlineStyle};
 pub use crate::editor::{Editor, Redraw};
-pub use crate::external::{Anchor, Place, Relative};
 pub use crate::motion::motion;
-pub use crate::pointer::{GridPosition, Pointer};
+pub use crate::screen::{Anchor, GridPosition, Place, Pointer, Relative};
