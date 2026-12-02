@@ -1,8 +1,9 @@
 //! Rasterizes glyphs with swash into images, once each.
 
-pub(crate) mod builtin;
+mod canvas;
 mod glyph_image;
 
+pub(crate) use canvas::Canvas;
 pub use glyph_image::GlyphImage;
 use rustc_hash::FxHashMap;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith};
@@ -31,7 +32,7 @@ impl Rasterizer {
 					.loaded(face)
 					.and_then(|face| Self::rasterize(&mut self.context, face, glyph, f32::from_bits(size), weight)),
 				GlyphKey::Builtin { c, width, height, thickness } => {
-					let data = builtin::rasterize(c, width, height, f32::from_bits(thickness));
+					let data = Canvas::rasterize(c, width, height, f32::from_bits(thickness));
 					data.map(|data| GlyphImage { left: 0, top: 0, width, height, color: false, data })
 				},
 			};

@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::glyph::Cell;
 use crate::fonts::Run;
-use crate::rasterizer::builtin;
+use crate::rasterizer::Canvas;
 
 /// A run of cells shaped together, starting at column `col`, in chosen font `face` (see [`Run`]).
 #[derive(Debug, PartialEq)]
@@ -39,7 +39,7 @@ impl Segment {
 			match cell.text {
 				// The right half of a double-width character, after which the next segment starts.
 				"" => continue,
-				text if text == " " || builtin::is_builtin(text) => {
+				text if text == " " || Canvas::is_builtin(text) => {
 					if spaces.is_empty() {
 						spaces = col..col;
 					}

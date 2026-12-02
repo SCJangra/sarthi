@@ -5,31 +5,6 @@
 
 use zeno::{Cap, Command, Fill, Mask, PathBuilder, Stroke};
 
-/// Whether sarthi draws `text` itself.
-pub(crate) fn is_builtin(text: &str) -> bool {
-	builtin_char(text).is_some()
-}
-
-/// The character sarthi draws for `text`, if it draws it.
-pub(crate) fn builtin_char(text: &str) -> Option<char> {
-	let mut chars = text.chars();
-	let c = chars.next()?;
-	(chars.next().is_none() && matches!(c, '\u{2500}'..='\u{259F}' | '\u{E0B0}'..='\u{E0BF}')).then_some(c)
-}
-
-/// Draws `c` as an alpha mask of `width` × `height` pixels, row by row, with light lines `thickness` pixels thick.
-/// `None` for characters sarthi doesn't draw.
-pub(crate) fn rasterize(c: char, width: u32, height: u32, thickness: f32) -> Option<Vec<u8>> {
-	let mut canvas = Canvas::new(width, height, thickness.round().max(1.0) as u32);
-	match c {
-		'\u{2500}'..='\u{257F}' => canvas.box_drawing(c),
-		'\u{2580}'..='\u{259F}' => canvas.block(c),
-		'\u{E0B0}'..='\u{E0BF}' => canvas.powerline(c),
-		_ => return None,
-	}
-	Some(canvas.data)
-}
-
 /// Line weight of one arm of a box drawing character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Weight {
@@ -37,137 +12,6 @@ enum Weight {
 	Light,
 	Heavy,
 	Double,
-}
-
-/// The arms of a box drawing line character, up, right, down, left, from a table entry like `".lh."`: `.` none,
-/// `l` light, `h` heavy, `d` double.
-fn arms(code: &str) -> [Weight; 4] {
-	let mut arms = [Weight::None; 4];
-	for (arm, c) in arms.iter_mut().zip(code.chars()) {
-		*arm = match c {
-			'l' => Weight::Light,
-			'h' => Weight::Heavy,
-			'd' => Weight::Double,
-			_ => Weight::None,
-		};
-	}
-	arms
-}
-
-/// Arms (up, right, down, left) of the box drawing characters made of lines, by code point.
-fn line_arms(c: char) -> Option<&'static str> {
-	Some(match c {
-		'─' => ".l.l",
-		'━' => ".h.h",
-		'│' => "l.l.",
-		'┃' => "h.h.",
-		'┌' => ".ll.",
-		'┍' => ".hl.",
-		'┎' => ".lh.",
-		'┏' => ".hh.",
-		'┐' => "..ll",
-		'┑' => "..lh",
-		'┒' => "..hl",
-		'┓' => "..hh",
-		'└' => "ll..",
-		'┕' => "lh..",
-		'┖' => "hl..",
-		'┗' => "hh..",
-		'┘' => "l..l",
-		'┙' => "l..h",
-		'┚' => "h..l",
-		'┛' => "h..h",
-		'├' => "lll.",
-		'┝' => "lhl.",
-		'┞' => "hll.",
-		'┟' => "llh.",
-		'┠' => "hlh.",
-		'┡' => "hhl.",
-		'┢' => "lhh.",
-		'┣' => "hhh.",
-		'┤' => "l.ll",
-		'┥' => "l.lh",
-		'┦' => "h.ll",
-		'┧' => "l.hl",
-		'┨' => "h.hl",
-		'┩' => "h.lh",
-		'┪' => "l.hh",
-		'┫' => "h.hh",
-		'┬' => ".lll",
-		'┭' => ".llh",
-		'┮' => ".hll",
-		'┯' => ".hlh",
-		'┰' => ".lhl",
-		'┱' => ".lhh",
-		'┲' => ".hhl",
-		'┳' => ".hhh",
-		'┴' => "ll.l",
-		'┵' => "ll.h",
-		'┶' => "lh.l",
-		'┷' => "lh.h",
-		'┸' => "hl.l",
-		'┹' => "hl.h",
-		'┺' => "hh.l",
-		'┻' => "hh.h",
-		'┼' => "llll",
-		'┽' => "lllh",
-		'┾' => "lhll",
-		'┿' => "lhlh",
-		'╀' => "hlll",
-		'╁' => "llhl",
-		'╂' => "hlhl",
-		'╃' => "hllh",
-		'╄' => "hhll",
-		'╅' => "llhh",
-		'╆' => "lhhl",
-		'╇' => "hhlh",
-		'╈' => "lhhh",
-		'╉' => "hlhh",
-		'╊' => "hhhl",
-		'╋' => "hhhh",
-		'═' => ".d.d",
-		'║' => "d.d.",
-		'╒' => ".dl.",
-		'╓' => ".ld.",
-		'╔' => ".dd.",
-		'╕' => "..ld",
-		'╖' => "..dl",
-		'╗' => "..dd",
-		'╘' => "ld..",
-		'╙' => "dl..",
-		'╚' => "dd..",
-		'╛' => "l..d",
-		'╜' => "d..l",
-		'╝' => "d..d",
-		'╞' => "ldl.",
-		'╟' => "dld.",
-		'╠' => "ddd.",
-		'╡' => "l.ld",
-		'╢' => "d.dl",
-		'╣' => "d.dd",
-		'╤' => ".dld",
-		'╥' => ".ldl",
-		'╦' => ".ddd",
-		'╧' => "ld.d",
-		'╨' => "dl.l",
-		'╩' => "dd.d",
-		'╪' => "ldld",
-		'╫' => "dldl",
-		'╬' => "dddd",
-		'╴' => "...l",
-		'╵' => "l...",
-		'╶' => ".l..",
-		'╷' => "..l.",
-		'╸' => "...h",
-		'╹' => "h...",
-		'╺' => ".h..",
-		'╻' => "..h.",
-		'╼' => ".h.l",
-		'╽' => "l.h.",
-		'╾' => ".l.h",
-		'╿' => "h.l.",
-		_ => return None,
-	})
 }
 
 /// Where the lines of two opposite arms (up and down, or left and right) lie across the cell.
@@ -200,7 +44,7 @@ impl Band {
 }
 
 /// An alpha mask of one cell, drawn in whole pixels.
-struct Canvas {
+pub(crate) struct Canvas {
 	width: u32,
 	height: u32,
 
@@ -260,8 +104,8 @@ impl Canvas {
 	}
 
 	fn box_drawing(&mut self, c: char) {
-		if let Some(code) = line_arms(c) {
-			return self.lines(arms(code));
+		if let Some(code) = Weight::line_arms(c) {
+			return self.lines(Weight::arms(code));
 		}
 
 		let (light, heavy) = (Weight::Light, Weight::Heavy);
@@ -515,23 +359,183 @@ impl Canvas {
 	}
 }
 
+impl Weight {
+	/// The arms of a box drawing line character, up, right, down, left, from a table entry like `".lh."`: `.` none,
+	/// `l` light, `h` heavy, `d` double.
+	fn arms(code: &str) -> [Weight; 4] {
+		let mut arms = [Weight::None; 4];
+		for (arm, c) in arms.iter_mut().zip(code.chars()) {
+			*arm = match c {
+				'l' => Weight::Light,
+				'h' => Weight::Heavy,
+				'd' => Weight::Double,
+				_ => Weight::None,
+			};
+		}
+		arms
+	}
+
+	/// Arms (up, right, down, left) of the box drawing characters made of lines, by code point.
+	fn line_arms(c: char) -> Option<&'static str> {
+		Some(match c {
+			'─' => ".l.l",
+			'━' => ".h.h",
+			'│' => "l.l.",
+			'┃' => "h.h.",
+			'┌' => ".ll.",
+			'┍' => ".hl.",
+			'┎' => ".lh.",
+			'┏' => ".hh.",
+			'┐' => "..ll",
+			'┑' => "..lh",
+			'┒' => "..hl",
+			'┓' => "..hh",
+			'└' => "ll..",
+			'┕' => "lh..",
+			'┖' => "hl..",
+			'┗' => "hh..",
+			'┘' => "l..l",
+			'┙' => "l..h",
+			'┚' => "h..l",
+			'┛' => "h..h",
+			'├' => "lll.",
+			'┝' => "lhl.",
+			'┞' => "hll.",
+			'┟' => "llh.",
+			'┠' => "hlh.",
+			'┡' => "hhl.",
+			'┢' => "lhh.",
+			'┣' => "hhh.",
+			'┤' => "l.ll",
+			'┥' => "l.lh",
+			'┦' => "h.ll",
+			'┧' => "l.hl",
+			'┨' => "h.hl",
+			'┩' => "h.lh",
+			'┪' => "l.hh",
+			'┫' => "h.hh",
+			'┬' => ".lll",
+			'┭' => ".llh",
+			'┮' => ".hll",
+			'┯' => ".hlh",
+			'┰' => ".lhl",
+			'┱' => ".lhh",
+			'┲' => ".hhl",
+			'┳' => ".hhh",
+			'┴' => "ll.l",
+			'┵' => "ll.h",
+			'┶' => "lh.l",
+			'┷' => "lh.h",
+			'┸' => "hl.l",
+			'┹' => "hl.h",
+			'┺' => "hh.l",
+			'┻' => "hh.h",
+			'┼' => "llll",
+			'┽' => "lllh",
+			'┾' => "lhll",
+			'┿' => "lhlh",
+			'╀' => "hlll",
+			'╁' => "llhl",
+			'╂' => "hlhl",
+			'╃' => "hllh",
+			'╄' => "hhll",
+			'╅' => "llhh",
+			'╆' => "lhhl",
+			'╇' => "hhlh",
+			'╈' => "lhhh",
+			'╉' => "hlhh",
+			'╊' => "hhhl",
+			'╋' => "hhhh",
+			'═' => ".d.d",
+			'║' => "d.d.",
+			'╒' => ".dl.",
+			'╓' => ".ld.",
+			'╔' => ".dd.",
+			'╕' => "..ld",
+			'╖' => "..dl",
+			'╗' => "..dd",
+			'╘' => "ld..",
+			'╙' => "dl..",
+			'╚' => "dd..",
+			'╛' => "l..d",
+			'╜' => "d..l",
+			'╝' => "d..d",
+			'╞' => "ldl.",
+			'╟' => "dld.",
+			'╠' => "ddd.",
+			'╡' => "l.ld",
+			'╢' => "d.dl",
+			'╣' => "d.dd",
+			'╤' => ".dld",
+			'╥' => ".ldl",
+			'╦' => ".ddd",
+			'╧' => "ld.d",
+			'╨' => "dl.l",
+			'╩' => "dd.d",
+			'╪' => "ldld",
+			'╫' => "dldl",
+			'╬' => "dddd",
+			'╴' => "...l",
+			'╵' => "l...",
+			'╶' => ".l..",
+			'╷' => "..l.",
+			'╸' => "...h",
+			'╹' => "h...",
+			'╺' => ".h..",
+			'╻' => "..h.",
+			'╼' => ".h.l",
+			'╽' => "l.h.",
+			'╾' => ".l.h",
+			'╿' => "h.l.",
+			_ => return None,
+		})
+	}
+}
+
+impl Canvas {
+	/// Whether sarthi draws `text` itself.
+	pub(crate) fn is_builtin(text: &str) -> bool {
+		Self::builtin_char(text).is_some()
+	}
+
+	/// The character sarthi draws for `text`, if it draws it.
+	pub(crate) fn builtin_char(text: &str) -> Option<char> {
+		let mut chars = text.chars();
+		let c = chars.next()?;
+		(chars.next().is_none() && matches!(c, '\u{2500}'..='\u{259F}' | '\u{E0B0}'..='\u{E0BF}')).then_some(c)
+	}
+
+	/// Draws `c` as an alpha mask of `width` × `height` pixels, row by row, with light lines `thickness` pixels thick.
+	/// `None` for characters sarthi doesn't draw.
+	pub(crate) fn rasterize(c: char, width: u32, height: u32, thickness: f32) -> Option<Vec<u8>> {
+		let mut canvas = Canvas::new(width, height, thickness.round().max(1.0) as u32);
+		match c {
+			'\u{2500}'..='\u{257F}' => canvas.box_drawing(c),
+			'\u{2580}'..='\u{259F}' => canvas.block(c),
+			'\u{E0B0}'..='\u{E0BF}' => canvas.powerline(c),
+			_ => return None,
+		}
+		Some(canvas.data)
+	}
+}
+
 #[cfg(test)]
 mod tests {
-	use super::{builtin_char, is_builtin, rasterize};
+	use super::Canvas;
 
 	const W: u32 = 8;
 	const H: u32 = 19;
 
 	/// The mask of `c` in an 8×19 cell with 1 px light lines, as rows of booleans (mostly covered pixels).
 	fn draw(c: char) -> Vec<Vec<bool>> {
-		let mask = rasterize(c, W, H, 1.0).unwrap();
+		let mask = Canvas::rasterize(c, W, H, 1.0).unwrap();
 		mask.chunks(W as usize)
 			.map(|row| row.iter().map(|&alpha| alpha > 127).collect())
 			.collect()
 	}
 
 	fn alpha(c: char, x: u32, y: u32) -> u8 {
-		rasterize(c, W, H, 1.0).unwrap()[(y * W + x) as usize]
+		Canvas::rasterize(c, W, H, 1.0).unwrap()[(y * W + x) as usize]
 	}
 
 	/// Rows and columns that are covered across the whole cell.
@@ -545,10 +549,15 @@ mod tests {
 
 	#[test]
 	fn which_characters() {
-		assert!(is_builtin("─") && is_builtin("█") && is_builtin("\u{E0BC}"));
-		assert!(!is_builtin("a") && !is_builtin("─a") && !is_builtin("\u{E0C0}") && !is_builtin(""));
-		assert_eq!(builtin_char("╭"), Some('╭'));
-		assert_eq!(rasterize('a', W, H, 1.0), None);
+		assert!(Canvas::is_builtin("─") && Canvas::is_builtin("█") && Canvas::is_builtin("\u{E0BC}"));
+		assert!(
+			!Canvas::is_builtin("a")
+				&& !Canvas::is_builtin("─a")
+				&& !Canvas::is_builtin("\u{E0C0}")
+				&& !Canvas::is_builtin("")
+		);
+		assert_eq!(Canvas::builtin_char("╭"), Some('╭'));
+		assert_eq!(Canvas::rasterize('a', W, H, 1.0), None);
 	}
 
 	#[test]
@@ -614,7 +623,7 @@ mod tests {
 		let chars = ('\u{2500}'..='\u{259F}').chain('\u{E0B0}'..='\u{E0BF}');
 		for (width, height, thickness) in [(1, 1, 1.0), (3, 5, 1.0), (8, 19, 1.0), (17, 37, 2.0), (40, 90, 5.0)] {
 			for c in chars.clone() {
-				let mask = rasterize(c, width, height, thickness).unwrap();
+				let mask = Canvas::rasterize(c, width, height, thickness).unwrap();
 				assert_eq!(mask.len(), (width * height) as usize);
 				if width >= 8 {
 					assert!(mask.iter().any(|&alpha| alpha > 0), "U+{:04X} at {width}x{height} is empty", c as u32);

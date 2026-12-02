@@ -7,7 +7,7 @@ pub use glyph::{Cell, Glyph, GlyphKey};
 use segment::Segment;
 
 use crate::fonts::{FaceId, FontId, Fonts};
-use crate::rasterizer::builtin;
+use crate::rasterizer::Canvas;
 
 /// Shapes rows of cells into glyphs.
 #[derive(Default)]
@@ -30,7 +30,7 @@ impl Shaper {
 		let mut glyphs: Vec<Glyph> = (0..)
 			.zip(cells)
 			.filter_map(|(col, cell_text)| {
-				let c = builtin::builtin_char(cell_text.text)?;
+				let c = Canvas::builtin_char(cell_text.text)?;
 				let key =
 					GlyphKey::Builtin { c, width: cell.width, height: cell.height, thickness: thickness.to_bits() };
 				Some(Glyph { key, x: (col * cell.width) as f32, y: 0.0, col })
