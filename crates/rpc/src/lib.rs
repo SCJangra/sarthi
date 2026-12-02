@@ -6,6 +6,7 @@
 pub mod client;
 pub mod neovim;
 pub mod sarthi;
+mod utils;
 
 // Within the crate, everything is at hand as `crate::Name`.
 #[allow(unused_imports)]
