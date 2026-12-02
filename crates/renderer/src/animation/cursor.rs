@@ -17,12 +17,6 @@ pub struct CursorMotion {
 	pub trail: f32,
 }
 
-/// Below this share of a motion's time, a corner is at its place at once.
-const INSTANT: f32 = 0.01;
-
-/// The motion of a corner at rest: any, as it has no way to go.
-const AT_REST: Motion = Motion::Ease { easing: Easing::Linear, duration: Duration::ZERO };
-
 /// The cursor's corners on their way to where the cursor is.
 #[derive(Default)]
 pub(crate) struct CursorAnimation {
@@ -44,8 +38,8 @@ impl CursorAnimation {
 	/// Moves the cursor to `rect`, in pixels, at `now`: as `motion` says, or at once without one or for the first
 	/// cursor.
 	pub(crate) fn update(&mut self, rect: Rect<f32>, motion: Option<CursorMotion>, now: Instant) {
-		let targets = corners_of(rect);
-		let at_rest = |target: [f32; 2]| Corner { target, offset: [Approach::new(AT_REST, now); 2] };
+		let targets = CursorAnimation::corners_of(rect);
+		let at_rest = |target: [f32; 2]| Corner { target, offset: [Approach::new(CursorAnimation::AT_REST, now); 2] };
 		let Some(corners) = &mut self.corners else {
 			self.corners = Some(targets.map(at_rest));
 			return;
@@ -58,11 +52,12 @@ impl CursorAnimation {
 			return;
 		};
 
-		let (from, to) = (center(&corners.map(|corner| corner.target)), center(&targets));
+		let (from, to) =
+			(CursorAnimation::center(&corners.map(|corner| corner.target)), CursorAnimation::center(&targets));
 		let travel = [to[0] - from[0], to[1] - from[1]];
-		for ((corner, target), share) in corners.iter_mut().zip(targets).zip(lead(travel, trail)) {
+		for ((corner, target), share) in corners.iter_mut().zip(targets).zip(CursorAnimation::lead(travel, trail)) {
 			for ((offset, from), to) in corner.offset.iter_mut().zip(corner.target).zip(target) {
-				if share < INSTANT {
+				if share < CursorAnimation::INSTANT {
 					*offset = Approach::new(motion, now);
 				} else {
 					offset.add_with(from - to, motion.scaled(share), now);
@@ -85,60 +80,68 @@ impl CursorAnimation {
 	}
 }
 
-/// Where `cursor` of `layer` is, in pixels from the window's top-left corner. A bar is as
-/// thick as it's drawn at rest.
-pub(crate) fn cursor_rect(layer: &Layer, cursor: Cursor) -> Rect<f32> {
-	let cell = layer.cell;
-	let (left, top) = (layer.x + cursor.col * cell.width, layer.y + cursor.row * cell.height);
-	let width = cursor.width * cell.width;
+impl CursorAnimation {
+	/// Below this share of a motion's time, a corner is at its place at once.
+	const INSTANT: f32 = 0.01;
 
-	// Like `cursor_quad`.
-	let thickness = |size: u32, percentage: u32| (size * percentage).div_ceil(100).clamp(1, size);
-	let rect = match cursor.shape {
-		CursorShape::Block | CursorShape::Outline => Rect::new(left, top, width, cell.height),
-		CursorShape::Bar { orientation: BarOrientation::Vertical, percentage } => {
-			Rect::new(left, top, thickness(cell.width, percentage), cell.height)
-		},
-		CursorShape::Bar { orientation: BarOrientation::Horizontal, percentage } => {
-			let height = thickness(cell.height, percentage);
-			Rect::new(left, top + cell.height - height, width, height)
-		},
-	};
-	rect.to_f32()
-}
+	/// The motion of a corner at rest: any, as it has no way to go.
+	const AT_REST: Motion = Motion::Ease { easing: Easing::Linear, duration: Duration::ZERO };
 
-/// The corners of `rect`: top-left, top-right, bottom-right and bottom-left.
-fn corners_of(rect: Rect<f32>) -> [[f32; 2]; 4] {
-	let (left, top, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
-	[[left, top], [right, top], [right, bottom], [left, bottom]]
-}
+	/// Where `cursor` of `layer` is, in pixels from the window's top-left corner. A bar is as
+	/// thick as it's drawn at rest.
+	pub(crate) fn cursor_rect(layer: &Layer, cursor: Cursor) -> Rect<f32> {
+		let cell = layer.cell;
+		let (left, top) = (layer.x + cursor.col * cell.width, layer.y + cursor.row * cell.height);
+		let width = cursor.width * cell.width;
 
-fn center(corners: &[[f32; 2]; 4]) -> [f32; 2] {
-	[0, 1].map(|axis| corners.iter().map(|corner| corner[axis]).sum::<f32>() / 4.0)
-}
-
-/// How long each corner takes, as a share of the motion's time, on a move of `travel` pixels: 1 for the corner most
-/// behind, `1 - trail` for the one most ahead, in between for the others by how much they face the way.
-fn lead(travel: [f32; 2], trail: f32) -> [f32; 4] {
-	// Each corner's direction from the cursor's center.
-	const DIRECTIONS: [[f32; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
-	let ahead = DIRECTIONS.map(|[x, y]| x * travel[0] + y * travel[1]);
-	let (least, most) = ahead
-		.iter()
-		.fold((f32::MAX, f32::MIN), |(least, most), &a| (least.min(a), most.max(a)));
-
-	// Without a way to go, e.g. when only the shape changes, every corner takes the whole time.
-	if most <= least {
-		return [1.0; 4];
+		// Like `cursor_quad`.
+		let thickness = |size: u32, percentage: u32| (size * percentage).div_ceil(100).clamp(1, size);
+		let rect = match cursor.shape {
+			CursorShape::Block | CursorShape::Outline => Rect::new(left, top, width, cell.height),
+			CursorShape::Bar { orientation: BarOrientation::Vertical, percentage } => {
+				Rect::new(left, top, thickness(cell.width, percentage), cell.height)
+			},
+			CursorShape::Bar { orientation: BarOrientation::Horizontal, percentage } => {
+				let height = thickness(cell.height, percentage);
+				Rect::new(left, top + cell.height - height, width, height)
+			},
+		};
+		rect.to_f32()
 	}
-	ahead.map(|ahead| 1.0 - trail.clamp(0.0, 1.0) * (ahead - least) / (most - least))
+
+	/// The corners of `rect`: top-left, top-right, bottom-right and bottom-left.
+	fn corners_of(rect: Rect<f32>) -> [[f32; 2]; 4] {
+		let (left, top, right, bottom) = (rect.x, rect.y, rect.right(), rect.bottom());
+		[[left, top], [right, top], [right, bottom], [left, bottom]]
+	}
+
+	fn center(corners: &[[f32; 2]; 4]) -> [f32; 2] {
+		[0, 1].map(|axis| corners.iter().map(|corner| corner[axis]).sum::<f32>() / 4.0)
+	}
+
+	/// How long each corner takes, as a share of the motion's time, on a move of `travel` pixels: 1 for the corner most
+	/// behind, `1 - trail` for the one most ahead, in between for the others by how much they face the way.
+	fn lead(travel: [f32; 2], trail: f32) -> [f32; 4] {
+		// Each corner's direction from the cursor's center.
+		const DIRECTIONS: [[f32; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+		let ahead = DIRECTIONS.map(|[x, y]| x * travel[0] + y * travel[1]);
+		let (least, most) = ahead
+			.iter()
+			.fold((f32::MAX, f32::MIN), |(least, most), &a| (least.min(a), most.max(a)));
+
+		// Without a way to go, e.g. when only the shape changes, every corner takes the whole time.
+		if most <= least {
+			return [1.0; 4];
+		}
+		ahead.map(|ahead| 1.0 - trail.clamp(0.0, 1.0) * (ahead - least) / (most - least))
+	}
 }
 
 #[cfg(test)]
 mod tests {
 	use std::time::{Duration, Instant};
 
-	use super::{CursorAnimation, CursorMotion, cursor_rect, lead};
+	use super::{CursorAnimation, CursorMotion};
 	use text::CellSize;
 
 	use crate::{BarOrientation, Cursor, CursorShape, Easing, Layer, Motion};
@@ -165,16 +168,16 @@ mod tests {
 	#[test]
 	fn leading_corners_move_faster() {
 		// Right: both right corners lead, both left ones trail.
-		assert_eq!(lead([10.0, 0.0], 0.5), [1.0, 0.5, 0.5, 1.0]);
+		assert_eq!(CursorAnimation::lead([10.0, 0.0], 0.5), [1.0, 0.5, 0.5, 1.0]);
 
 		// Down and right: the bottom-right corner leads, the top-left one trails, the others are in between.
-		assert_eq!(lead([10.0, 10.0], 0.5), [1.0, 0.75, 0.5, 0.75]);
+		assert_eq!(CursorAnimation::lead([10.0, 10.0], 0.5), [1.0, 0.75, 0.5, 0.75]);
 
 		// No trail: a rigid move.
-		assert_eq!(lead([-10.0, 3.0], 0.0), [1.0; 4]);
+		assert_eq!(CursorAnimation::lead([-10.0, 3.0], 0.0), [1.0; 4]);
 
 		// Only the shape changes.
-		assert_eq!(lead([0.0, 0.0], 0.5), [1.0; 4]);
+		assert_eq!(CursorAnimation::lead([0.0, 0.0], 0.5), [1.0; 4]);
 	}
 
 	#[test]
@@ -278,15 +281,18 @@ mod tests {
 		};
 
 		let cursor = |shape| Cursor { row: 2, col: 3, width: 1, shape, color: 0, text_color: 0, motion: None };
-		assert_eq!(cursor_rect(&layer, cursor(CursorShape::Block)), crate::Rect::new(50.0, 60.0, 10.0, 20.0));
+		assert_eq!(
+			CursorAnimation::cursor_rect(&layer, cursor(CursorShape::Block)),
+			crate::Rect::new(50.0, 60.0, 10.0, 20.0)
+		);
 		let bar = |orientation, percentage| CursorShape::Bar { orientation, percentage };
 		// 25% of 10 pixels rounds up to 3, as drawn at rest.
 		assert_eq!(
-			cursor_rect(&layer, cursor(bar(BarOrientation::Vertical, 25))),
+			CursorAnimation::cursor_rect(&layer, cursor(bar(BarOrientation::Vertical, 25))),
 			crate::Rect::new(50.0, 60.0, 3.0, 20.0)
 		);
 		assert_eq!(
-			cursor_rect(&layer, cursor(bar(BarOrientation::Horizontal, 20))),
+			CursorAnimation::cursor_rect(&layer, cursor(bar(BarOrientation::Horizontal, 20))),
 			crate::Rect::new(50.0, 76.0, 10.0, 4.0)
 		);
 	}

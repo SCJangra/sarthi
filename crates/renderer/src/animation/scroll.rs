@@ -132,7 +132,7 @@ impl Animation {
 		let target = (offset + scroll.rows as f32).clamp(-height as f32, height as f32);
 		let rows = (target - offset).round() as i32;
 
-		let region_rows = region_rows(previous, &self.region).map(Vec::from);
+		let region_rows = Animation::region_rows(previous, &self.region).map(Vec::from);
 		let mut moved: BTreeMap<i32, Vec<RenderCell>> = std::mem::take(&mut self.rows)
 			.into_iter()
 			.chain((0..).zip(region_rows))
@@ -159,10 +159,10 @@ impl Animation {
 		let first = hidden.start.min(0);
 		let rows = first..hidden.end.max(self.height());
 
-		let new_rows: Vec<&[RenderCell]> = region_rows(layer, region).collect();
+		let new_rows: Vec<&[RenderCell]> = Animation::region_rows(layer, region).collect();
 		// A curve that overshoots shows rows past the text from before the scroll, or past the new text, which sarthi
 		// doesn't have: they're blank, in the background of the row at that edge.
-		let (above, below) = (blank(new_rows[0]), blank(new_rows[new_rows.len() - 1]));
+		let (above, below) = (Animation::blank(new_rows[0]), Animation::blank(new_rows[new_rows.len() - 1]));
 		let cells: Vec<&[RenderCell]> = rows
 			.map(|row| match self.rows.get(&row) {
 				_ if (0..self.height()).contains(&row) => new_rows[row as usize],
@@ -197,23 +197,25 @@ impl Animation {
 	}
 }
 
-/// A row like `cells`, with nothing but their backgrounds.
-fn blank(cells: &[RenderCell]) -> Vec<RenderCell> {
-	let space = arrayvec::ArrayString::from(" ").expect("a space fits in a cell");
-	cells
-		.iter()
-		.map(|cell| RenderCell { text: space, decoration: Decoration::default(), ..*cell })
-		.collect()
-}
+impl Animation {
+	/// A row like `cells`, with nothing but their backgrounds.
+	fn blank(cells: &[RenderCell]) -> Vec<RenderCell> {
+		let space = arrayvec::ArrayString::from(" ").expect("a space fits in a cell");
+		cells
+			.iter()
+			.map(|cell| RenderCell { text: space, decoration: Decoration::default(), ..*cell })
+			.collect()
+	}
 
-/// The rows of `layer` in the scrolling region of `scroll`.
-fn region_rows<'a>(layer: &'a Layer, scroll: &Scroll) -> impl Iterator<Item = &'a [RenderCell]> {
-	let (left, right) = (scroll.left as usize, scroll.right as usize);
-	layer
-		.rows()
-		.take(scroll.bottom as usize)
-		.skip(scroll.top as usize)
-		.map(move |row| &row[left..right])
+	/// The rows of `layer` in the scrolling region of `scroll`.
+	fn region_rows<'a>(layer: &'a Layer, scroll: &Scroll) -> impl Iterator<Item = &'a [RenderCell]> {
+		let (left, right) = (scroll.left as usize, scroll.right as usize);
+		layer
+			.rows()
+			.take(scroll.bottom as usize)
+			.skip(scroll.top as usize)
+			.map(move |row| &row[left..right])
+	}
 }
 
 #[cfg(test)]

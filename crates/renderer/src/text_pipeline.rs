@@ -11,10 +11,10 @@ use glyph_instance::GlyphInstance;
 use rustc_hash::FxHashMap;
 use text::{Cell, CellSize, FontId, Fonts, Glyph, LineMetrics, Rasterizer, Shaper};
 
-use crate::color::rgba;
 use crate::quad::Quad;
 use crate::renderer::{Piece, PieceKind};
 use crate::stencil::Stencil;
+use crate::utils::color::rgba;
 use crate::{Layer, RenderCell};
 
 /// Draws the text of cell layers.

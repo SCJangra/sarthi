@@ -5,7 +5,7 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 use text::{CellSize, LineMetrics};
 
-use crate::color::rgba;
+use crate::utils::color::rgba;
 use crate::{BarOrientation, CursorShape, Decoration, Edges, Layer, Outline, Rect, RenderCell, Shadow, Underline};
 
 mod frame;
@@ -343,7 +343,7 @@ mod tests {
 	use arrayvec::ArrayString;
 
 	use super::{Quad, QuadPipeline};
-	use crate::color::rgba;
+	use crate::utils::color::rgba;
 	use text::{CellSize, LineMetrics};
 
 	use crate::{BarOrientation, Cursor, CursorShape, Decoration, Layer, RenderCell, TextStyle, Underline};

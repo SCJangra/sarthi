@@ -11,7 +11,7 @@ struct Shape {
 	viewport: [f32; 4],
 	corners: [[f32; 2]; 4],
 
-	/// RGBA as the surface expects it (see [`crate::color::rgba`]), not premultiplied.
+	/// RGBA as the surface expects it (see [`crate::utils::color::rgba`]), not premultiplied.
 	color: [f32; 4],
 }
 

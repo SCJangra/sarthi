@@ -6,7 +6,6 @@
 #![warn(missing_docs)]
 
 mod animation;
-mod color;
 mod config;
 mod error;
 mod geometry;
@@ -18,6 +17,7 @@ mod stencil;
 #[cfg(test)]
 mod test_gpu;
 mod text_pipeline;
+mod utils;
 
 pub use animation::cursor::CursorMotion;
 pub use animation::{Easing, Motion};

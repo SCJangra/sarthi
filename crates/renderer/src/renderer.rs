@@ -1,22 +1,25 @@
 //! The renderer: draws the layers each frame, piece by piece, over the clear color.
 
-use std::borrow::Cow;
-use std::ops::Range;
+mod frame;
+mod layer_quads;
+mod piece;
+
+pub use frame::Frame;
+use layer_quads::LayerQuads;
+pub(crate) use piece::{Piece, PieceKind};
+
 use std::time::Instant;
 
-use arrayvec::ArrayString;
-use text::{Fonts, LineMetrics};
+use text::Fonts;
 
-use crate::animation::cursor::{CursorAnimation, cursor_rect};
-use crate::animation::scroll::{ScrollAnimations, SlidingRegion};
-use crate::color::{rgba, wgpu_color};
-use crate::quad::{FrameQuads, Quad, QuadPipeline};
+use crate::animation::cursor::CursorAnimation;
+use crate::animation::scroll::ScrollAnimations;
+use crate::quad::{FrameQuads, QuadPipeline};
 use crate::shape::ShapePipeline;
 use crate::stencil::Stencil;
 use crate::text_pipeline::TextPipeline;
-use crate::{
-	Cursor, CursorShape, Decoration, Layer, Motion, Rect, RenderCell, RendererConfig, RendererError, TextStyle,
-};
+use crate::utils::color::{rgba, wgpu_color};
+use crate::{Cursor, Layer, Motion, RendererConfig, RendererError};
 
 /// Draws [`Layer`]s to a window's surface with wgpu.
 pub struct Renderer {
@@ -262,10 +265,10 @@ impl Renderer {
 		// On its way, the cursor is drawn as its shape, with a block's character only where the shape covers its cell.
 		let moving = self.move_cursor(now);
 		self.animating = moving.is_some() || self.scrolls.is_animating(now);
-		let mut pieces = pieces(&self.layers, &self.scrolls, surface, now);
+		let mut pieces = Piece::all(&self.layers, &self.scrolls, surface, now);
 		if let Some((corners, cursor)) = moving {
 			if let Some(piece) = pieces.last_mut().filter(|piece| piece.kind == PieceKind::Cursor) {
-				piece.clip = covered(piece, corners);
+				piece.clip = piece.covered(corners);
 			}
 			self.shape
 				.prepare(&self.queue, surface.0, surface.1, corners, rgba(cursor.color, srgb));
@@ -280,7 +283,7 @@ impl Renderer {
 			let moving = moving.is_some() && piece.kind == PieceKind::Cursor;
 			let lines = fonts.line_metrics(piece.layer.font);
 			self.layer_quads
-				.push(layer_quads(&mut self.frame_quads, piece, &self.text, lines, srgb, moving));
+				.push(piece.quads(&mut self.frame_quads, &self.text, lines, srgb, moving));
 		}
 		self.quads.prepare(
 			&self.device,
@@ -314,7 +317,7 @@ impl Renderer {
 				timestamp_writes: None,
 				multiview_mask: None,
 			});
-			draw_layers(&mut pass, &self.quads, &self.text, &self.shape, surface, &self.layer_quads);
+			LayerQuads::draw(&mut pass, &self.quads, &self.text, &self.shape, surface, &self.layer_quads);
 		}
 
 		self.queue.submit(Some(encoder.finish()));
@@ -335,7 +338,8 @@ impl Renderer {
 	/// top-left, top-right, bottom-right, bottom-left) while it's on its way.
 	fn move_cursor(&mut self, now: Instant) -> Option<([[f32; 2]; 4], Cursor)> {
 		let (layer, cursor) = self.layers.iter().find_map(|layer| Some((layer, layer.cursor?)))?;
-		self.cursor.update(cursor_rect(layer, cursor), cursor.motion, now);
+		self.cursor
+			.update(CursorAnimation::cursor_rect(layer, cursor), cursor.motion, now);
 		if !self.cursor.is_animating(now) {
 			return None;
 		}
@@ -350,261 +354,13 @@ impl Renderer {
 	}
 }
 
-/// The part of the cursor `piece`, within its clip, that the cursor's shape covers while on its way, with `corners` in
-/// pixels.
-fn covered(piece: &Piece, corners: [[f32; 2]; 4]) -> Rect<u32> {
-	let (clip, layer) = (piece.clip, piece.layer.rect());
-	let (mut low, mut high) = ([clip.x, clip.y], [clip.right(), clip.bottom()]);
-	let layer = [[layer.x, layer.y], [layer.right(), layer.bottom()]];
-
-	for axis in 0..2 {
-		let (least, most) = corners
-			.iter()
-			.fold((f32::MAX, f32::MIN), |(least, most), corner| (least.min(corner[axis]), most.max(corner[axis])));
-		low[axis] = low[axis].max(layer[0][axis]).max(least.floor().max(0.0) as u32);
-		high[axis] = high[axis].min(layer[1][axis]).min(most.ceil().max(0.0) as u32);
-	}
-
-	Rect::new(low[0], low[1], high[0].saturating_sub(low[0]), high[1].saturating_sub(low[1]))
-}
-
-/// What happened when rendering a frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Frame {
-	/// The frame was drawn and shown.
-	Presented,
-
-	/// Nothing could be drawn right now (e.g. the window is hidden); try again on a later redraw.
-	Skipped,
-
-	/// The surface was out of date and has been reconfigured; draw again.
-	Reconfigured,
-}
-
-/// A cell layer as drawn in a frame: a whole layer, then over it the scrolling region of one whose text slides; and after
-/// all layers, the cursor.
-pub(crate) struct Piece<'a> {
-	pub layer: Cow<'a, Layer>,
-
-	/// Which part of its layer this is, which keeps its laid-out rows apart from the others'.
-	pub kind: PieceKind,
-
-	/// Pixels the layer is drawn below its row, or above if negative.
-	pub offset: f32,
-
-	/// What's drawn outside this rectangle of the window, in pixels, is cut off.
-	pub clip: Rect<u32>,
-
-	/// Its layer's rectangle with its padding, in pixels, and corner radius, if the corners are rounded: its
-	/// quads are cut to them, whichever part of the layer it draws.
-	pub round: Option<(Rect<f32>, f32)>,
-}
-
-/// Which part of a layer a [`Piece`] draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum PieceKind {
-	/// The whole layer, without its cursor.
-	Layer,
-
-	/// The scrolling region of a layer whose text slides.
-	Region,
-
-	/// The layer's cursor, where Neovim put it: drawn over text that's still sliding into place, so it never leaves the
-	/// window or crosses `scrolloff`. Drawn last, over every layer.
-	Cursor,
-}
-
-/// The pieces to draw `layers` at `now`, in order, on a `surface` of width × height pixels.
-fn pieces<'a>(layers: &'a [Layer], scrolls: &ScrollAnimations, surface: (u32, u32), now: Instant) -> Vec<Piece<'a>> {
-	// A rectangle in pixels, cut to the surface: a scissor rectangle can't reach outside it.
-	let clip = |rect: Rect<u32>| {
-		let (left, top) = (rect.x.min(surface.0), rect.y.min(surface.1));
-		let (right, bottom) = (rect.right().min(surface.0), rect.bottom().min(surface.1));
-		Rect::new(left, top, right - left, bottom - top)
-	};
-
-	let mut pieces = Vec::with_capacity(layers.len() + 1);
-	let mut cursor_piece = None;
-	for layer in layers {
-		let whole = clip(layer.rect());
-		let round = (layer.corner_radius > 0.0).then(|| (layer.outer_rect(), layer.corner_radius));
-		let region = scrolls.region(layer, now);
-		// The sliding text is drawn over the layer: where what's under shows through, the layer's own text would too.
-		let see_through = layer.cells.iter().any(|cell| cell.blend > 0);
-		let base = match &region {
-			Some(region) if see_through => Cow::Owned(without(layer, region)),
-			_ => Cow::Borrowed(layer),
-		};
-		pieces.push(Piece { layer: base, kind: PieceKind::Layer, offset: 0.0, clip: whole, round });
-
-		if let Some(region) = region {
-			let clip = clip(Rect { height: region.height * layer.cell.height, ..region.layer.rect() });
-			// Whole pixels keep the text sharp.
-			let offset = (region.offset * layer.cell.height as f32).round();
-			pieces.push(Piece { layer: Cow::Owned(region.layer), kind: PieceKind::Region, offset, clip, round });
-		}
-
-		if let Some(cursor) = layer.cursor {
-			let layer = Cow::Owned(cursor_layer(layer, cursor));
-			cursor_piece = Some(Piece { layer, kind: PieceKind::Cursor, offset: 0.0, clip: whole, round });
-		}
-	}
-	// Over everything, like in the TUI.
-	pieces.extend(cursor_piece);
-	pieces
-}
-
-/// `layer` without the text and backgrounds of its `region` that slides, which is drawn over it.
-fn without(layer: &Layer, region: &SlidingRegion) -> Layer {
-	let (top, left) = (region.top, region.left);
-	let Some(&first) = layer.cells.first() else { return layer.clone() };
-	let text = ArrayString::from(" ").unwrap_or_default();
-	let blank = RenderCell { text, blend: 100, decoration: Decoration::default(), ..first };
-
-	let mut cells = layer.cells.clone();
-	for row in top..(top + region.height).min(layer.height) {
-		let start = layer.index(row, left);
-		cells[start..start + region.layer.width as usize].fill(blank);
-	}
-
-	Layer { cells, cursor: None, scroll: None, shadow: layer.shadow.clone(), ..*layer }
-}
-
-/// The cursor of `layer` as a layer of its own. A block is the cells under it, in the cursor's colors, so its
-/// character stays readable; a bar or an outline is drawn over nothing.
-fn cursor_layer(layer: &Layer, cursor: Cursor) -> Layer {
-	let (x, y) = (layer.x + cursor.col * layer.cell.width, layer.y + cursor.row * layer.cell.height);
-	let empty =
-		Layer { x, y, width: 0, height: 0, cells: Vec::new(), cursor: None, scroll: None, shadow: None, ..*layer };
-	if cursor.shape != CursorShape::Block {
-		return Layer { x: layer.x, y: layer.y, cursor: Some(cursor), ..empty };
-	}
-
-	let start = layer.index(cursor.row, cursor.col);
-	let Some(cells) = layer.cells.get(start..start + cursor.width as usize) else { return empty };
-	let cells = cells
-		.iter()
-		.map(|cell| RenderCell {
-			style: TextStyle { foreground: cursor.text_color, ..cell.style },
-			background: cursor.color,
-			// The cursor stays opaque, also over a transparent window.
-			blend: 0,
-			..*cell
-		})
-		.collect();
-	Layer { width: cursor.width, height: 1, cells, ..empty }
-}
-
-/// A layer's ranges of the frame's quads: its shadow and outline, drawn first and uncut since they reach past the layer;
-/// its backgrounds, drawn under its text, and its decorations and bar cursor, drawn over it; and the rectangle these and
-/// the text are cut to.
-struct LayerQuads {
-	around: Range<u32>,
-	under_text: Range<u32>,
-	over_text: Range<u32>,
-
-	/// Where its text may be drawn, for the stencil: its rounded rectangle, or all of it.
-	mask: Range<u32>,
-	clip: Rect<u32>,
-
-	/// Whether the cursor's shape is drawn first, uncut: for the cursor on its way.
-	shape: bool,
-}
-
-/// Adds the quads of `piece` to the `frame`'s, with underlines breaking where `text` laid out its text over them. With
-/// `moving`, `piece` is the cursor on its way, drawn over its shape.
-fn layer_quads(
-	frame: &mut FrameQuads,
-	piece: &Piece,
-	text: &TextPipeline,
-	lines: LineMetrics,
-	srgb: bool,
-	moving: bool,
-) -> LayerQuads {
-	let layer = &piece.layer;
-	let around = frame.quads.len();
-	if piece.kind == PieceKind::Layer {
-		if let Some(layer_shadow) = &layer.shadow {
-			frame.area_shadow(layer_shadow, srgb);
-		}
-		Quad::padding_quads(&mut frame.quads, layer, srgb);
-		if let Some(outline) = layer.outline {
-			frame
-				.quads
-				.push(Quad::outline_quad(layer.outer_rect(), outline, layer.corner_radius, srgb));
-		}
-	}
-
-	let quads = &mut frame.quads;
-	let start = quads.len();
-	// The shape of a cursor on its way stands in for its background or bar.
-	if !moving {
-		Quad::cell_backgrounds(quads, layer, srgb);
-	}
-	let middle = quads.len();
-	Quad::cell_decorations(quads, layer, lines, srgb, |row| text.ink(piece, row));
-	if piece.kind == PieceKind::Cursor && !moving {
-		Quad::cursor_quad(quads, layer, lines.thickness, srgb);
-	}
-
-	for quad in &mut quads[start..] {
-		quad.rect[1] += piece.offset;
-		// Cut to the layer's rounded corners, which don't move with sliding text.
-		if let Some((clip, radius)) = piece.round {
-			(quad.clip, quad.clip_radius) = (clip.into(), [radius, 0.0]);
-		}
-	}
-
-	let end = quads.len();
-	let (rect, radius) = piece.round.unwrap_or((layer.rect().to_f32(), 0.0));
-	quads.push(Quad { corner_radius: radius, ..Quad::fill(rect.into(), [0.0; 4]) });
-	LayerQuads {
-		around: around as u32..start as u32,
-		under_text: start as u32..middle as u32,
-		over_text: middle as u32..end as u32,
-		mask: end as u32..quads.len() as u32,
-		clip: piece.clip,
-		shape: moving,
-	}
-}
-
-/// Draws the layers one after another, each with its backgrounds, text, then decorations and cursor, so a later
-/// layer (e.g. a floating window) covers everything of the earlier ones. A layer's shadow and outline, and the cursor's
-/// shape drawn first for the cursor on its way, aren't cut to the layer: on a `surface` of width × height pixels, they reach past it.
-fn draw_layers(
-	pass: &mut wgpu::RenderPass<'_>,
-	quads: &QuadPipeline,
-	text: &TextPipeline,
-	shape: &ShapePipeline,
-	surface: (u32, u32),
-	layers: &[LayerQuads],
-) {
-	for (index, layer) in layers.iter().enumerate() {
-		if !layer.around.is_empty() {
-			pass.set_scissor_rect(0, 0, surface.0, surface.1);
-			quads.render(pass, layer.around.clone());
-		}
-		if layer.shape {
-			pass.set_scissor_rect(0, 0, surface.0, surface.1);
-			shape.render(pass);
-		}
-		let Rect { x, y, width, height } = layer.clip;
-		pass.set_scissor_rect(x, y, width, height);
-		quads.render(pass, layer.under_text.clone());
-		pass.set_stencil_reference(Stencil::reference(index));
-		quads.render_mask(pass, layer.mask.clone());
-		text.render(pass, index);
-		quads.render(pass, layer.over_text.clone());
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use std::time::Instant;
 
 	use arrayvec::ArrayString;
 
-	use super::{PieceKind, draw_layers, layer_quads, pieces};
+	use super::{LayerQuads, Piece, PieceKind};
 	use crate::animation::scroll::ScrollAnimations;
 	use crate::quad::{FrameQuads, QuadPipeline};
 	use crate::shape::ShapePipeline;
@@ -686,13 +442,13 @@ mod tests {
 			assert_eq!(cell, CELL, "the layers' cells are the font's");
 			let mut text = TextPipeline::new(device, format);
 			let scrolls = ScrollAnimations::new(RendererConfig::default().scroll);
-			let pieces = pieces(layers, &scrolls, (width, height), Instant::now());
+			let pieces = Piece::all(layers, &scrolls, (width, height), Instant::now());
 			text.prepare(device, queue, width, height, &mut fonts, &pieces);
 
 			let mut frame = FrameQuads::default();
 			let ranges: Vec<_> = pieces
 				.iter()
-				.map(|piece| layer_quads(&mut frame, piece, &text, lines, false, false))
+				.map(|piece| piece.quads(&mut frame, &text, lines, false, false))
 				.chain(shape.map(|_| super::LayerQuads {
 					around: 0..0,
 					under_text: 0..0,
@@ -704,7 +460,7 @@ mod tests {
 				.collect();
 			let shape_pipeline = ShapePipeline::new(device, format);
 			if let Some((corners, color)) = shape {
-				shape_pipeline.prepare(queue, width, height, corners, crate::color::rgba(color, false));
+				shape_pipeline.prepare(queue, width, height, corners, crate::utils::color::rgba(color, false));
 			}
 			let mut pipeline = QuadPipeline::new(device, format);
 			pipeline.prepare(device, queue, width, height, &frame.quads, &frame.holes);
@@ -729,7 +485,7 @@ mod tests {
 					timestamp_writes: None,
 					multiview_mask: None,
 				});
-				draw_layers(&mut pass, &pipeline, &text, &shape_pipeline, (width, height), &ranges);
+				LayerQuads::draw(&mut pass, &pipeline, &text, &shape_pipeline, (width, height), &ranges);
 			}
 
 			let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -786,7 +542,7 @@ mod tests {
 	fn the_cursor_is_a_piece_over_its_layer() {
 		let layer = with_cursor(cell(1, "a", 0x000000), crate::CursorShape::Block);
 		let scrolls = ScrollAnimations::new(RendererConfig::default().scroll);
-		let pieces = pieces(std::slice::from_ref(&layer), &scrolls, (64, 19), Instant::now());
+		let pieces = Piece::all(std::slice::from_ref(&layer), &scrolls, (64, 19), Instant::now());
 
 		let kinds: Vec<_> = pieces.iter().map(|piece| piece.kind).collect();
 		assert_eq!(kinds, [PieceKind::Layer, PieceKind::Cursor]);
@@ -799,7 +555,7 @@ mod tests {
 		// A bar: drawn as a quad, over no cells.
 		let bar = crate::CursorShape::Bar { orientation: crate::BarOrientation::Vertical, percentage: 25 };
 		let layer = with_cursor(cell(1, "a", 0x000000), bar);
-		let drawn = super::pieces(std::slice::from_ref(&layer), &scrolls, (64, 19), Instant::now());
+		let drawn = Piece::all(std::slice::from_ref(&layer), &scrolls, (64, 19), Instant::now());
 		assert_eq!((drawn[1].layer.cells.len(), drawn[1].layer.cursor.is_some()), (0, true));
 	}
 
@@ -1000,7 +756,7 @@ mod tests {
 		let lower = with_cursor(cell(1, "a", 0x000000), crate::CursorShape::Block);
 		let scrolls = ScrollAnimations::new(RendererConfig::default().scroll);
 		let layers = [lower, cell(2, "b", 0x000000)];
-		let pieces = pieces(&layers, &scrolls, (64, 19), Instant::now());
+		let pieces = Piece::all(&layers, &scrolls, (64, 19), Instant::now());
 		let kinds: Vec<_> = pieces.iter().map(|piece| (piece.layer.id, piece.kind)).collect();
 		assert_eq!(kinds, [(1, PieceKind::Layer), (2, PieceKind::Layer), (1, PieceKind::Cursor)]);
 	}
@@ -1009,15 +765,15 @@ mod tests {
 	fn a_moving_block_shows_its_character_where_its_shape_covers_it() {
 		let layer = with_cursor(cell(1, "a", 0x000000), crate::CursorShape::Block);
 		let scrolls = ScrollAnimations::new(RendererConfig::default().scroll);
-		let pieces = pieces(std::slice::from_ref(&layer), &scrolls, (64, 19), Instant::now());
+		let pieces = Piece::all(std::slice::from_ref(&layer), &scrolls, (64, 19), Instant::now());
 		let cursor = &pieces[1];
 
 		// The shape reaches halfway into the cell from the right: the right half shows.
 		let arriving = [[4.0, 0.0], [30.0, 0.0], [30.0, 19.0], [4.0, 19.0]];
-		assert_eq!(super::covered(cursor, arriving), crate::Rect::new(4, 0, 4, 19));
+		assert_eq!(cursor.covered(arriving), crate::Rect::new(4, 0, 4, 19));
 		// Not there yet: nothing shows.
 		let away = [[20.0, 0.0], [30.0, 0.0], [30.0, 19.0], [20.0, 19.0]];
-		assert_eq!(super::covered(cursor, away).width, 0);
+		assert_eq!(cursor.covered(away).width, 0);
 	}
 
 	#[test]
@@ -1076,7 +832,7 @@ mod tests {
 		scrolls.update(std::slice::from_ref(&shown), std::slice::from_ref(&scrolled), now);
 
 		let later = now + std::time::Duration::from_millis(50);
-		let drawn = pieces(std::slice::from_ref(&scrolled), &scrolls, (8, 57), later);
+		let drawn = Piece::all(std::slice::from_ref(&scrolled), &scrolls, (8, 57), later);
 		let kinds: Vec<_> = drawn.iter().map(|piece| piece.kind).collect();
 		assert_eq!(kinds, [PieceKind::Layer, PieceKind::Region, PieceKind::Cursor]);
 		// The text is still sliding, but the cursor is on the last row, on "d", where Neovim put it.
@@ -1101,7 +857,7 @@ mod tests {
 			let (mut scrolls, now) = (ScrollAnimations::new(RendererConfig::default().scroll), Instant::now());
 			scrolls.update(std::slice::from_ref(&shown), std::slice::from_ref(&scrolled), now);
 			let later = now + std::time::Duration::from_millis(50);
-			let drawn = pieces(std::slice::from_ref(&scrolled), &scrolls, (8, 57), later);
+			let drawn = Piece::all(std::slice::from_ref(&scrolled), &scrolls, (8, 57), later);
 			assert_eq!(drawn[1].kind, PieceKind::Region);
 			drawn[0]
 				.layer
