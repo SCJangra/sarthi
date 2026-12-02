@@ -11,7 +11,7 @@ use rmpv::Value;
 use rpc::neovim::{Buffer, Window};
 use rpc::sarthi::{Font, PlaceRelative, WindowOptions, WindowPlace};
 
-use super::{Ctx, neovim_error};
+use super::Ctx;
 use crate::utils::place;
 
 /// A Lua table, as msgpack carries it: its keys and values.
@@ -48,7 +48,7 @@ pub(super) fn open(ctx: &Ctx, buf: Buffer, enter: bool, config: Value) -> Result
 	// What it's placed relative to, before entering it makes it the current window.
 	let place = resolve(ctx, given.place.as_ref())?;
 
-	let win = ctx.nvim.open_win(buf, enter, Value::Map(neovim)).map_err(neovim_error)?;
+	let win = ctx.nvim.open_win(buf, enter, Value::Map(neovim)).map_err(Ctx::neovim_error)?;
 	if let Err(mistake) = apply(ctx, win, given, place, options) {
 		ctx.nvim.win_close(win, true).ok();
 		return Err(mistake);
@@ -68,9 +68,9 @@ pub(super) fn set_config(ctx: &Ctx, win: Window, config: Value) -> Result<(), St
 		(None, Some(relative)) => relative.as_str() == Some("") && is_external(ctx, win)?,
 	};
 	let options =
-		check(ctx, sarthi.as_ref(), map(ctx.nvim.win_get_var(win, "sarthi").map_err(neovim_error)?), external)?;
+		check(ctx, sarthi.as_ref(), map(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?), external)?;
 	if !neovim.is_empty() {
-		ctx.nvim.win_set_config(win, Value::Map(neovim)).map_err(neovim_error)?;
+		ctx.nvim.win_set_config(win, Value::Map(neovim)).map_err(Ctx::neovim_error)?;
 	}
 
 	let mut given = ctx.given().get(&win).cloned().unwrap_or_default();
@@ -89,8 +89,8 @@ pub(super) fn set_config(ctx: &Ctx, win: Window, config: Value) -> Result<(), St
 /// A window's config like `nvim_win_get_config()`, with its `sarthi` table: its `w:sarthi`, and what else was given.
 pub(super) fn get_config(ctx: &Ctx, win: Window) -> Result<Value, String> {
 	let win = or_current(ctx, win)?;
-	let mut config = map(ctx.nvim.win_get_config(win).map_err(neovim_error)?);
-	let mut sarthi = map(ctx.nvim.win_get_var(win, "sarthi").map_err(neovim_error)?);
+	let mut config = map(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
+	let mut sarthi = map(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?);
 	// Not something to give back: the API sets it.
 	sarthi.retain(|(key, _)| key.as_str() != Some("managed"));
 	let given = ctx.given().get(&win).cloned().unwrap_or_default();
@@ -108,11 +108,11 @@ pub(super) fn get_config(ctx: &Ctx, win: Window) -> Result<Value, String> {
 /// Gives `win` its `w:sarthi`, `options`, and the place and fonts `given`, the place resolved to `place`; or what's
 /// wrong with them.
 fn apply(ctx: &Ctx, win: Window, given: Given, place: Option<WindowPlace>, options: Value) -> Result<(), String> {
-	ctx.nvim.win_set_var(win, "sarthi", options).map_err(neovim_error)?;
+	ctx.nvim.win_set_var(win, "sarthi", options).map_err(Ctx::neovim_error)?;
 	// At once, so sarthi has the window's style before Neovim draws it.
 	ctx.nvim
 		.exec_lua::<()>("require('sarthi.floats').send(...)", (win.0,))
-		.map_err(neovim_error)?;
+		.map_err(Ctx::neovim_error)?;
 
 	let place = place::place(place.as_ref()).map_err(|mistake| format!("`sarthi.place`: {mistake}"))?;
 	let font = given
@@ -181,14 +181,14 @@ fn resolve(ctx: &Ctx, place: Option<&Value>) -> Result<Option<WindowPlace>, Stri
 	let mut place: WindowPlace = decode(place.clone()).map_err(|mistake| format!("`sarthi.place`: {mistake}"))?;
 	match place.relative {
 		Some(PlaceRelative::Win) if place.win.is_none_or(|win| win.0 == 0) => {
-			place.win = Some(ctx.nvim.current_win().map_err(neovim_error)?);
+			place.win = Some(ctx.nvim.current_win().map_err(Ctx::neovim_error)?);
 		},
 		// By the cursor where it is now, which sarthi only learns with Neovim's next redraw: relative to the current
 		// window, at the cursor's cell of it, so in its own cells if it's an external window with fonts of its own.
 		Some(PlaceRelative::Cursor) => {
-			let win = ctx.nvim.current_win().map_err(neovim_error)?;
-			let line: f64 = ctx.nvim.call_function("winline", Vec::new()).map_err(neovim_error)?;
-			let col: f64 = ctx.nvim.call_function("wincol", Vec::new()).map_err(neovim_error)?;
+			let win = ctx.nvim.current_win().map_err(Ctx::neovim_error)?;
+			let line: f64 = ctx.nvim.call_function("winline", Vec::new()).map_err(Ctx::neovim_error)?;
+			let col: f64 = ctx.nvim.call_function("wincol", Vec::new()).map_err(Ctx::neovim_error)?;
 			place.relative = Some(PlaceRelative::Win);
 			place.win = Some(win);
 			place.row = Some(line - 1.0 + place.row.unwrap_or(0.0));
@@ -201,12 +201,12 @@ fn resolve(ctx: &Ctx, place: Option<&Value>) -> Result<Option<WindowPlace>, Stri
 
 /// `win`, or the current window for 0.
 fn or_current(ctx: &Ctx, win: Window) -> Result<Window, String> {
-	if win.0 == 0 { ctx.nvim.current_win().map_err(neovim_error) } else { Ok(win) }
+	if win.0 == 0 { ctx.nvim.current_win().map_err(Ctx::neovim_error) } else { Ok(win) }
 }
 
 /// Whether `win` is an external window now.
 fn is_external(ctx: &Ctx, win: Window) -> Result<bool, String> {
-	let config = map(ctx.nvim.win_get_config(win).map_err(neovim_error)?);
+	let config = map(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
 	Ok(get(&config, "external").is_some_and(truthy))
 }
 

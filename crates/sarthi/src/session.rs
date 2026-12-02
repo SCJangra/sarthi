@@ -1,11 +1,20 @@
 //! The connection to Neovim: starting it, attaching sarthi's UI to it, and sending it what the user does.
 
+mod start_error;
+
+pub use start_error::StartError;
+
 use std::ffi::{OsStr, OsString};
+use std::io::{self, IsTerminal, Read};
+use std::os::unix::ffi::OsStrExt;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 use editor::Editor;
 use flume::Receiver;
-use rpc::client::{Message, Nvim};
+use rpc::client::{Error as RpcError, Message, Nvim};
 use rpc::neovim::{
 	ClientInfo, ClientVersion, InputMouseParams, Notification, UiAttachParams, UiOptions, UiTryResizeParams,
 };
@@ -14,8 +23,7 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::api;
 use crate::app::AppEvent;
-use crate::error::{Error, StartError};
-use crate::startup;
+use crate::error::Error;
 use crate::windows::GridSize;
 
 /// Neovim, as sarthi's UI is attached to it, or why it didn't start, which the window shows instead.
@@ -27,16 +35,22 @@ pub struct Session {
 }
 
 impl Session {
+	/// The oldest Neovim sarthi works with, as major and minor version.
+	pub const MINIMUM: (u64, u64) = (0, 12);
+
+	/// How long the login shell gets to print its environment.
+	const SHELL_TIMEOUT: Duration = Duration::from_secs(2);
+
 	/// Runs Neovim, `nvim`, with `args` from the command line, like files to edit. Its notifications are sent to the main
 	/// thread through `proxy`, and its requests are answered on a thread pool.
 	pub fn start(nvim: &OsStr, args: &[OsString], proxy: EventLoopProxy<AppEvent>) -> Result<Self, Error> {
-		let env = startup::login_environment();
+		let env = Self::login_environment();
 		// Requests from Neovim are rare, so a few threads are enough, even for requests nested in others.
 		let pool = rayon::ThreadPoolBuilder::new()
 			.num_threads(4)
 			.thread_name(|index| format!("sarthi-api-{index}"))
 			.build()?;
-		let nvim = startup::start(nvim, args, env.as_deref()).map(|(nvim, messages)| {
+		let nvim = Self::launch(nvim, args, env.as_deref()).map(|(nvim, messages)| {
 			let ctx = api::Ctx::new(nvim.handle(), proxy.clone());
 			thread::spawn(move || Self::forward(&messages, &proxy, &ctx, &pool));
 			nvim
@@ -58,7 +72,7 @@ impl Session {
 		let nvim = match &self.nvim {
 			Ok(nvim) => nvim,
 			Err(error) => {
-				startup::show(editor, error, size.width, size.height);
+				error.show(editor, size.width, size.height);
 				return Ok(());
 			},
 		};
@@ -86,7 +100,7 @@ impl Session {
 		}
 		match &self.nvim {
 			Ok(nvim) => nvim.ui_try_resize(UiTryResizeParams { width: size.width, height: size.height })?,
-			Err(error) => startup::show(editor, error, size.width, size.height),
+			Err(error) => error.show(editor, size.width, size.height),
 		}
 		self.ui_size = size;
 		Ok(())
@@ -157,6 +171,78 @@ impl Session {
 }
 
 impl Session {
+	/// Starts Neovim, `nvim`, with `args`, in `env` or else sarthi's, if it's at least [`Session::MINIMUM`].
+	fn launch(
+		nvim: &OsStr,
+		args: &[OsString],
+		env: Option<&[(OsString, OsString)]>,
+	) -> Result<(Nvim, Receiver<Message>), StartError> {
+		let (client, messages) = Nvim::start(nvim, args, env).map_err(|error| match error {
+			RpcError::SpawnNvim(error) if error.kind() == io::ErrorKind::NotFound => {
+				StartError::NotFound { nvim: nvim.to_owned() }
+			},
+			RpcError::SpawnNvim(error) => StartError::Failed { nvim: nvim.to_owned(), error: error.to_string() },
+			error => StartError::Failed { nvim: nvim.to_owned(), error: error.to_string() },
+		})?;
+		// `vim.version()` is from 0.9, so older ones fail here.
+		let version =
+			client.exec_lua::<(u64, u64, u64)>("local v = vim.version() return { v.major, v.minor, v.patch }", ());
+		match version {
+			Ok((major, minor, _)) if (major, minor) >= Self::MINIMUM => Ok((client, messages)),
+			Ok((major, minor, patch)) => {
+				Err(StartError::TooOld { nvim: nvim.to_owned(), version: Some(format!("{major}.{minor}.{patch}")) })
+			},
+			Err(_) => Err(StartError::TooOld { nvim: nvim.to_owned(), version: None }),
+		}
+	}
+
+	/// The login shell's environment, when sarthi wasn't started from a terminal. A desktop launcher's often lacks what
+	/// the user's profile adds to `PATH`, where Neovim and the tools it runs are. It is `None` from a terminal, or if the
+	/// shell fails or takes too long.
+	fn login_environment() -> Option<Vec<(OsString, OsString)>> {
+		if io::stdin().is_terminal() {
+			return None;
+		}
+		let shell = std::env::var_os("SHELL")?;
+		let mut child = Command::new(&shell)
+			.args(["-l", "-c", "env -0"])
+			.stdin(Stdio::null())
+			.stdout(Stdio::piped())
+			.stderr(Stdio::null())
+			.spawn()
+			.ok()?;
+		let mut stdout = child.stdout.take()?;
+		let (sender, receiver) = mpsc::channel();
+		thread::spawn(move || {
+			let mut output = Vec::new();
+			let _ = stdout.read_to_end(&mut output);
+			let _ = sender.send(output);
+		});
+		let output = receiver.recv_timeout(Self::SHELL_TIMEOUT);
+		if output.is_err() {
+			tracing::warn!("{} took too long to give its environment; Neovim gets sarthi's", shell.display());
+			let _ = child.kill();
+		}
+		let _ = child.wait();
+		let env = Self::environment(&output.ok()?);
+		env.iter().any(|(name, _)| name == "PATH").then_some(env)
+	}
+
+	/// The variables in `env -0`'s output. What a profile printed before them, like a greeting, ends with a newline,
+	/// which no variable's name has, so it's left out.
+	fn environment(output: &[u8]) -> Vec<(OsString, OsString)> {
+		output
+			.split(|byte| *byte == 0)
+			.filter_map(|entry| {
+				let at = entry.iter().position(|byte| *byte == b'=')?;
+				let (name, value) = (&entry[..at], &entry[at + 1..]);
+				let name = name.rsplit(|byte| *byte == b'\n').next().unwrap_or(name);
+				let valid = !name.is_empty() && !name.iter().any(|byte| byte.is_ascii_whitespace());
+				valid.then(|| (OsStr::from_bytes(name).to_owned(), OsStr::from_bytes(value).to_owned()))
+			})
+			.collect()
+	}
+
 	/// How sarthi introduces itself to Neovim (`:help nvim_set_client_info()`).
 	fn client_info() -> ClientInfo {
 		let number = |part: &str| part.parse().unwrap_or(0);
@@ -182,12 +268,48 @@ impl Session {
 				Message::Notification(notification) => _ = main.send_event(AppEvent::Nvim(notification)),
 				Message::Request(request) => {
 					let ctx = ctx.clone();
-					pool.spawn(move || api::handle(&ctx, request));
+					pool.spawn(move || ctx.handle(request));
 				},
 			}
 		}
 
 		// The message stream only ends once the connection to Neovim is closed.
 		_ = main.send_event(AppEvent::NvimExited);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn not_found() {
+		let missing = OsString::from("/nonexistent/nvim");
+		let error = Session::launch(&missing, &[], None).err().unwrap();
+		assert_eq!(error, StartError::NotFound { nvim: missing });
+		assert!(
+			error
+				.to_string()
+				.starts_with("Sarthi couldn't find Neovim: `/nonexistent/nvim` wasn't found.")
+		);
+	}
+
+	#[test]
+	fn the_neovim_here_is_new_enough() {
+		let args = ["--clean", "-i", "NONE", "-n"].map(OsString::from);
+		let (nvim, _messages) = Session::launch(&OsString::from("nvim"), &args, None).unwrap();
+		drop(nvim);
+	}
+
+	#[test]
+	fn environment_from_env_0() {
+		let output = b"Welcome!\nPATH=/a:/b\0HOME=/home/me\0EMPTY=\0LINES=one\ntwo\0";
+		let env = Session::environment(output);
+		let env: Vec<(&str, &str)> = env
+			.iter()
+			.map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
+			.collect();
+		// The greeting before the first variable isn't part of it.
+		assert_eq!(env, [("PATH", "/a:/b"), ("HOME", "/home/me"), ("EMPTY", ""), ("LINES", "one\ntwo")]);
 	}
 }

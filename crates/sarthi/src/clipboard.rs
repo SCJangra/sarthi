@@ -67,7 +67,7 @@ impl Copies {
 	/// it doesn't show yet, it's the copy.
 	fn paste(&mut self, register: Register, read: Result<String, String>, now: Instant) -> Result<Paste, String> {
 		let index = register as usize;
-		let pasted = read.map(|text| paste(&text, self.last[index].as_ref()));
+		let pasted = read.map(|text| Self::pasted(&text, self.last[index].as_ref()));
 		if let Ok(Paste::Typed(_)) = pasted {
 			self.unannounced[index] = None;
 			return pasted;
@@ -81,15 +81,17 @@ impl Copies {
 	}
 }
 
-/// What pasting `text` returns, given what sarthi last `copied` to the register.
-fn paste(text: &str, copied: Option<&Copied>) -> Paste {
-	let lines: Vec<String> = text
-		.split('\n')
-		.map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
-		.collect();
-	match copied {
-		Some(copied) if copied.lines == lines => Paste::Typed((lines, copied.regtype.clone())),
-		_ => Paste::Lines(lines),
+impl Copies {
+	/// What pasting `text` returns, given what sarthi last `copied` to the register.
+	fn pasted(text: &str, copied: Option<&Copied>) -> Paste {
+		let lines: Vec<String> = text
+			.split('\n')
+			.map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned())
+			.collect();
+		match copied {
+			Some(copied) if copied.lines == lines => Paste::Typed((lines, copied.regtype.clone())),
+			_ => Paste::Lines(lines),
+		}
 	}
 }
 
@@ -99,7 +101,7 @@ mod tests {
 
 	use rpc::sarthi::{Copied, Paste, Register};
 
-	use super::{ANNOUNCE_TIME, Copies, paste};
+	use super::{ANNOUNCE_TIME, Copies};
 
 	fn lines(lines: &[&str]) -> Vec<String> {
 		lines.iter().map(|line| line.to_string()).collect()
@@ -107,19 +109,19 @@ mod tests {
 
 	#[test]
 	fn text_from_elsewhere_pastes_as_lines() {
-		assert_eq!(paste("one\ntwo", None), Paste::Lines(lines(&["one", "two"])));
+		assert_eq!(Copies::pasted("one\ntwo", None), Paste::Lines(lines(&["one", "two"])));
 		// A trailing newline leaves an empty last line, which Neovim takes as linewise.
-		assert_eq!(paste("one\r\ntwo\r\n", None), Paste::Lines(lines(&["one", "two", ""])));
+		assert_eq!(Copies::pasted("one\r\ntwo\r\n", None), Paste::Lines(lines(&["one", "two", ""])));
 	}
 
 	#[test]
 	fn text_sarthi_copied_keeps_its_type() {
 		// Neovim copies a linewise yank with a trailing empty line.
 		let copied = Copied { lines: lines(&["one", ""]), regtype: String::from("V") };
-		assert_eq!(paste("one\n", Some(&copied)), Paste::Typed((lines(&["one", ""]), String::from("V"))));
+		assert_eq!(Copies::pasted("one\n", Some(&copied)), Paste::Typed((lines(&["one", ""]), String::from("V"))));
 
 		// Once something else changed the clipboard, the type no longer applies.
-		assert_eq!(paste("other", Some(&copied)), Paste::Lines(lines(&["other"])));
+		assert_eq!(Copies::pasted("other", Some(&copied)), Paste::Lines(lines(&["other"])));
 	}
 
 	#[test]

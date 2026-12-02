@@ -8,7 +8,6 @@ mod clipboard;
 mod error;
 mod input;
 mod session;
-mod startup;
 mod utils;
 mod windows;
 

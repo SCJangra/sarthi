@@ -69,92 +69,94 @@ impl Ctx {
 	fn on_main<R: Send + 'static>(&self, task: impl FnOnce(&mut App) -> R + Send + 'static) -> Result<R, String> {
 		let (reply, result) = flume::bounded(1);
 		let task = MainTask(Box::new(move |app| _ = reply.send(task(app))));
-		self.main.send_event(AppEvent::Main(task)).map_err(|_| closing())?;
-		result.recv().map_err(|_| closing())
+		self.main.send_event(AppEvent::Main(task)).map_err(|_| Self::closing())?;
+		result.recv().map_err(|_| Self::closing())
+	}
+
+	/// Answers `request` on the calling thread, which is one of the pool's.
+	pub fn handle(&self, IncomingRequest { request, responder }: IncomingRequest) {
+		match request {
+			Request::Setup(SetupArgs { settings }) => {
+				responder.respond(self.setup(settings.map_or_else(Settings::default, |settings| *settings)))
+			},
+			Request::GetSettings(_) => responder.respond(self.on_main(|app| app.settings.clone())),
+			Request::SetFontSize(SetFontSizeArgs { points }) => {
+				responder.respond(self.set_guifont(move |_, value| {
+					guifont::parse(value)?;
+					Ok(guifont::with_size(value, guifont::checked(points)?))
+				}));
+			},
+			Request::ChangeFontSize(ChangeFontSizeArgs { delta }) => {
+				responder.respond(self.set_guifont(move |app, value| {
+					guifont::parse(value)?;
+					app.change_window_font_sizes(delta);
+					Ok(guifont::with_size(value, guifont::changed(app.main_font().1, delta)))
+				}));
+			},
+			Request::NvimOpenWin(NvimOpenWinArgs { buf, enter, config }) => {
+				responder.respond(window::open(self, buf, enter, config));
+			},
+			Request::NvimWinSetConfig(NvimWinSetConfigArgs { win, config }) => {
+				responder.respond(window::set_config(self, win, config));
+			},
+			Request::NvimWinGetConfig(NvimWinGetConfigArgs { win }) => responder.respond(window::get_config(self, win)),
+			Request::SetClipboard(SetClipboardArgs { register, lines, regtype }) => {
+				let copied = Copied { lines, regtype };
+				responder.respond(
+					self.on_main(move |app| app.clipboard()?.copy(register, copied))
+						.and_then(|copied| copied),
+				);
+			},
+			Request::GetClipboard(GetClipboardArgs { register }) => {
+				responder.respond(
+					self.on_main(move |app| app.clipboard()?.paste(register))
+						.and_then(|pasted| pasted),
+				);
+			},
+			Request::Other { method, .. } => responder.respond::<()>(Err(format!("sarthi doesn't know {method}"))),
+		}
+	}
+
+	/// Uses `settings` from now on, if their values make sense, and sends the floating windows open again, which get them
+	/// too.
+	fn setup(&self, settings: Settings) -> Result<(), String> {
+		let highlight = settings.window.outline.highlight.clone();
+		self.on_main(move |app| app.apply_settings(settings))??;
+		self.nvim
+			.exec_lua::<()>("require('sarthi.floats').resend(...)", (highlight,))
+			.map_err(Self::neovim_error)
+	}
+
+	/// Sets `guifont` to what `size` makes of it, as it is now, with Neovim's default left out.
+	fn set_guifont(
+		&self,
+		size: impl FnOnce(&mut App, &str) -> Result<String, String> + Send + 'static,
+	) -> Result<(), String> {
+		let guifont = self.nvim.get_string_option("guifont").map_err(Self::neovim_error)?;
+		let guifont = self.on_main(move |app| {
+			let guifont = app.editor.strip_default_guifont(&guifont).to_owned();
+			size(app, &guifont).map(|guifont| app.editor.with_default_guifont(guifont))
+		})??;
+		self.nvim.set_string_option("guifont", guifont).map_err(Self::neovim_error)
 	}
 }
 
-/// Answers `request`, on the calling thread: one of the pool's.
-pub fn handle(ctx: &Ctx, IncomingRequest { request, responder }: IncomingRequest) {
-	match request {
-		Request::Setup(SetupArgs { settings }) => {
-			responder.respond(setup(ctx, settings.map_or_else(Settings::default, |settings| *settings)))
-		},
-		Request::GetSettings(_) => responder.respond(ctx.on_main(|app| app.settings.clone())),
-		Request::SetFontSize(SetFontSizeArgs { points }) => {
-			responder.respond(set_guifont(ctx, move |_, value| {
-				guifont::parse(value)?;
-				Ok(guifont::with_size(value, guifont::checked(points)?))
-			}));
-		},
-		Request::ChangeFontSize(ChangeFontSizeArgs { delta }) => {
-			responder.respond(set_guifont(ctx, move |app, value| {
-				guifont::parse(value)?;
-				app.change_window_font_sizes(delta);
-				Ok(guifont::with_size(value, guifont::changed(app.main_font().1, delta)))
-			}));
-		},
-		Request::NvimOpenWin(NvimOpenWinArgs { buf, enter, config }) => {
-			responder.respond(window::open(ctx, buf, enter, config));
-		},
-		Request::NvimWinSetConfig(NvimWinSetConfigArgs { win, config }) => {
-			responder.respond(window::set_config(ctx, win, config));
-		},
-		Request::NvimWinGetConfig(NvimWinGetConfigArgs { win }) => responder.respond(window::get_config(ctx, win)),
-		Request::SetClipboard(SetClipboardArgs { register, lines, regtype }) => {
-			let copied = Copied { lines, regtype };
-			responder.respond(
-				ctx.on_main(move |app| app.clipboard()?.copy(register, copied))
-					.and_then(|copied| copied),
-			);
-		},
-		Request::GetClipboard(GetClipboardArgs { register }) => {
-			responder.respond(
-				ctx.on_main(move |app| app.clipboard()?.paste(register))
-					.and_then(|pasted| pasted),
-			);
-		},
-		Request::Other { method, .. } => responder.respond::<()>(Err(format!("sarthi doesn't know {method}"))),
+impl Ctx {
+	/// Neovim's message for an error it raised, or what else went wrong.
+	fn neovim_error(error: NvimError) -> String {
+		match error {
+			// Neovim's errors are `[type, message]`.
+			NvimError::Rpc(RpcError::Response(rmpv::Value::Array(error))) => match error.as_slice() {
+				[_, rmpv::Value::String(message)] => message.as_str().unwrap_or("Neovim raised an error").to_owned(),
+				_ => String::from("Neovim raised an error"),
+			},
+			NvimError::Rpc(RpcError::RequestDropped | RpcError::SendRequest) => Self::closing(),
+			error => error.to_string(),
+		}
 	}
-}
 
-/// Uses `settings` from now on, if their values make sense, and sends the floating windows open again, which get them
-/// too.
-fn setup(ctx: &Ctx, settings: Settings) -> Result<(), String> {
-	let highlight = settings.window.outline.highlight.clone();
-	ctx.on_main(move |app| app.apply_settings(settings))??;
-	ctx.nvim
-		.exec_lua::<()>("require('sarthi.floats').resend(...)", (highlight,))
-		.map_err(neovim_error)
-}
-
-/// Sets `guifont` to what `size` makes of it, as it is now, with Neovim's default left out.
-fn set_guifont(
-	ctx: &Ctx,
-	size: impl FnOnce(&mut App, &str) -> Result<String, String> + Send + 'static,
-) -> Result<(), String> {
-	let guifont = ctx.nvim.get_string_option("guifont").map_err(neovim_error)?;
-	let guifont = ctx.on_main(move |app| {
-		let guifont = app.editor.strip_default_guifont(&guifont).to_owned();
-		size(app, &guifont).map(|guifont| app.editor.with_default_guifont(guifont))
-	})??;
-	ctx.nvim.set_string_option("guifont", guifont).map_err(neovim_error)
-}
-
-/// Neovim's message for an error it raised, or what else went wrong.
-fn neovim_error(error: NvimError) -> String {
-	match error {
-		// Neovim's errors are `[type, message]`.
-		NvimError::Rpc(RpcError::Response(rmpv::Value::Array(error))) => match error.as_slice() {
-			[_, rmpv::Value::String(message)] => message.as_str().unwrap_or("Neovim raised an error").to_owned(),
-			_ => String::from("Neovim raised an error"),
-		},
-		NvimError::Rpc(RpcError::RequestDropped | RpcError::SendRequest) => closing(),
-		error => error.to_string(),
+	/// Why a request couldn't be answered when sarthi or Neovim is closing.
+	fn closing() -> String {
+		String::from("sarthi is closing")
 	}
-}
-
-/// Why a request couldn't be answered: sarthi or Neovim is closing.
-fn closing() -> String {
-	String::from("sarthi is closing")
 }
