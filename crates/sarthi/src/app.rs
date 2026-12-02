@@ -97,12 +97,9 @@ impl WindowState {
 			Ok(RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_)) => "X11",
 			_ => "another display",
 		};
-		let adapter = self.renderer.adapter();
 		tracing::info!(
-			"{backend}, drawn by {} through {:?} ({}); see-through: {}; blur: {}",
-			adapter.name,
-			adapter.backend,
-			adapter.driver_info,
+			"{backend}, drawn by {}; see-through: {}; blur: {}",
+			self.renderer.gpu(),
 			if self.renderer.is_see_through() { "yes" } else { "no" },
 			self.blur.method().unwrap_or("none"),
 		);

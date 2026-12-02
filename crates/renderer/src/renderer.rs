@@ -27,7 +27,8 @@ pub struct Renderer {
 	device: wgpu::Device,
 	queue: wgpu::Queue,
 	config: wgpu::SurfaceConfiguration,
-	adapter: wgpu::AdapterInfo,
+	/// The GPU and graphics API drawing the window, for logs.
+	gpu: String,
 	/// The window's background, `0xRRGGBB` in sRGB, and how opaque it is, from 0 to 1: what the window is cleared to.
 	background: u32,
 	opacity: f32,
@@ -84,7 +85,7 @@ impl Renderer {
 
 		let adapter = instance
 			.request_adapter(&wgpu::RequestAdapterOptions {
-				power_preference: renderer_config.power_preference,
+				power_preference: renderer_config.power_preference.to_wgpu(),
 				compatible_surface: Some(&surface),
 				force_fallback_adapter: false,
 				// Only needed when exposing wgpu to untrusted content, e.g. in a web browser.
@@ -119,13 +120,8 @@ impl Renderer {
 		};
 
 		let present_mode = match renderer_config.present_mode {
-			Some(mode) => {
-				if capabilities.present_modes.contains(&mode) {
-					mode
-				} else {
-					return Err(RendererError::UnsupportedPresentMode(mode));
-				}
-			},
+			Some(mode) if capabilities.present_modes.contains(&mode.to_wgpu()) => mode.to_wgpu(),
+			Some(mode) => return Err(RendererError::UnsupportedPresentMode(mode)),
 			None => capabilities
 				.present_modes
 				.first()
@@ -164,7 +160,7 @@ impl Renderer {
 			device,
 			queue,
 			config,
-			adapter: adapter.get_info(),
+			gpu: Self::describe(&adapter.get_info()),
 			background: renderer_config.background,
 			opacity: renderer_config.opacity,
 			quads,
@@ -199,9 +195,9 @@ impl Renderer {
 		self.opacity = opacity.clamp(0.0, 1.0);
 	}
 
-	/// The GPU and graphics API drawing the window.
-	pub fn adapter(&self) -> &wgpu::AdapterInfo {
-		&self.adapter
+	/// The GPU and graphics API drawing the window, like "AMD Radeon Graphics through Vulkan (Mesa 26.3.1)".
+	pub fn gpu(&self) -> &str {
+		&self.gpu
 	}
 
 	/// Whether the window can show what's behind it: only where the surface takes premultiplied alpha; elsewhere
@@ -347,6 +343,13 @@ impl Renderer {
 			return None;
 		}
 		Some((self.cursor.corners(now)?, cursor))
+	}
+}
+
+impl Renderer {
+	/// The GPU of `info` and the graphics API it draws through.
+	fn describe(info: &wgpu::AdapterInfo) -> String {
+		format!("{} through {:?} ({})", info.name, info.backend, info.driver_info)
 	}
 }
 

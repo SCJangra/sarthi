@@ -25,7 +25,7 @@ pub enum RendererError {
 
 	/// The surface can't present frames the way [`crate::RendererConfig::present_mode`] asks.
 	#[error("UnsupportedPresentMode({0:?})")]
-	UnsupportedPresentMode(wgpu::PresentMode),
+	UnsupportedPresentMode(crate::PresentMode),
 
 	/// The surface can't be composited with the desktop.
 	#[error("NoAlphaMode")]

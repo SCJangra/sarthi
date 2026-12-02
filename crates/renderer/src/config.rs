@@ -1,5 +1,10 @@
-//! How a renderer is set up: the surface's size and format.
+//! How a renderer sets up the GPU and the window's surface.
 
+mod power_preference;
+mod present_mode;
+
+pub use power_preference::PowerPreference;
+pub use present_mode::PresentMode;
 use smart_default::SmartDefault;
 
 use crate::Motion;
@@ -11,10 +16,10 @@ pub struct RendererConfig {
 	/// changes it.
 	pub background: u32,
 	/// Which GPU to use, when there are several.
-	pub power_preference: wgpu::PowerPreference,
+	pub power_preference: PowerPreference,
 	/// How frames are presented, if not the best one the surface supports.
-	#[default(Some(wgpu::PresentMode::Fifo))]
-	pub present_mode: Option<wgpu::PresentMode>,
+	#[default(Some(PresentMode::Fifo))]
+	pub present_mode: Option<PresentMode>,
 	/// Whether to draw to an sRGB surface, which blends colors as they look.
 	#[default(true)]
 	pub prefer_srgb_surface_format: bool,
