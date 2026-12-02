@@ -6,9 +6,6 @@ use shape::Shape;
 
 use std::io;
 
-/// Free space kept in the read buffer before each read, so a single read can take in a lot of data.
-const READ_CHUNK: usize = 64 * 1024;
-
 /// Splits a msgpack byte stream into complete top-level values ("frames") without decoding them.
 ///
 /// Knowing where each message ends lets the caller deserialize it from a slice and skip it when it
@@ -30,8 +27,11 @@ impl<R> FrameReader<R>
 where
 	R: io::Read,
 {
+	/// Free space kept in the read buffer before each read, so a single read can take in a lot of data.
+	const READ_CHUNK: usize = 64 * 1024;
+
 	pub(crate) fn new(reader: R) -> Self {
-		Self { reader, buf: vec![0; READ_CHUNK], start: 0, end: 0 }
+		Self { reader, buf: vec![0; Self::READ_CHUNK], start: 0, end: 0 }
 	}
 
 	/// Returns the next complete frame, or `None` once the stream ended after the last one.
@@ -65,7 +65,7 @@ where
 
 		// Growing zeroes the new space, but this only happens until the buffer fits the largest frame
 		// seen plus `READ_CHUNK`; after that, reads reuse the same memory.
-		let size = self.end + READ_CHUNK;
+		let size = self.end + Self::READ_CHUNK;
 		if self.buf.len() < size {
 			self.buf.resize(size, 0);
 		}
@@ -86,7 +86,7 @@ where
 mod tests {
 	use std::io;
 
-	use super::{FrameReader, READ_CHUNK, Shape};
+	use super::{FrameReader, Shape};
 
 	#[test]
 	fn frame_len_scalars() {
@@ -159,7 +159,7 @@ mod tests {
 	#[test]
 	fn reader_grows_for_large_frame() {
 		// str32 longer than the initial buffer, followed by a small frame.
-		let len = READ_CHUNK * 3 / 2;
+		let len = FrameReader::<&[u8]>::READ_CHUNK * 3 / 2;
 		let mut stream = vec![0xDB];
 		stream.extend_from_slice(&(len as u32).to_be_bytes());
 		stream.resize(stream.len() + len, b'a');

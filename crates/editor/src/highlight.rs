@@ -12,10 +12,6 @@ use renderer::Underline;
 use rpc::neovim::{DefaultColorsSetEvent, HlAttrDefineEvent, HlAttrs, HlGroupSetEvent, HlId};
 use smart_default::SmartDefault;
 
-/// Default colors until Neovim sends its own, matching what Neovim uses when none are set.
-const INITIAL_DEFAULT_COLORS: DefaultColors =
-	DefaultColors { foreground: 0xFFFFFF, background: 0x000000, special: 0xFF0000 };
-
 /// Neovim's highlight table, from `hl_attr_define`, `default_colors_set` and `hl_group_set`
 /// (`:help ui-event-hl_attr_define`)
 /// Starts with no highlights, and Neovim's default colors before it sends its own.
@@ -24,7 +20,7 @@ pub struct HighlightState {
 	/// RGB attributes by highlight id. Colors a highlight doesn't set stay `None`, so they follow the
 	/// default colors even when those change later.
 	attrs: HashMap<HlId, HlAttrs>,
-	#[default(INITIAL_DEFAULT_COLORS)]
+	#[default(DefaultColors::INITIAL)]
 	defaults: DefaultColors,
 	groups: HashMap<String, HlId>,
 }

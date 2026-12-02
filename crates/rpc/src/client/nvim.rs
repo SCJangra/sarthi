@@ -9,15 +9,10 @@ pub use handle::NvimHandle;
 use std::ffi::{OsStr, OsString};
 use std::ops::Deref;
 use std::process;
-use std::time::Duration;
 
 use flume::Receiver;
 
 use crate::{Error, Message, RpcClient};
-
-/// How long to wait for Neovim to exit on its own before killing it. Generous, since killing it
-/// while it writes ShaDa leaves a temporary file behind.
-const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Neovim, running embedded, and the API functions sarthi calls.
 pub struct Nvim {
@@ -98,7 +93,7 @@ mod tests {
 
 	use std::ffi::OsStr;
 
-	use super::{EXIT_TIMEOUT, Nvim};
+	use super::{Nvim, NvimProcess};
 
 	/// An embedded Neovim that doesn't touch the user's config, ShaDa or swap files, or `None` on a machine without
 	/// `nvim`, where the test is skipped.
@@ -116,7 +111,7 @@ mod tests {
 		drop(nvim);
 
 		// Exiting on its own (not killed after the timeout), and reaped: no zombie left in /proc.
-		assert!(start.elapsed() < EXIT_TIMEOUT, "Neovim had to be killed");
+		assert!(start.elapsed() < NvimProcess::EXIT_TIMEOUT, "Neovim had to be killed");
 		assert!(!Path::new(&format!("/proc/{pid}")).exists(), "Neovim process {pid} still exists");
 	}
 
