@@ -6,11 +6,9 @@ mod args;
 mod blur;
 mod clipboard;
 mod error;
-mod guifont;
 mod input;
-mod place;
-mod settings;
 mod startup;
+mod utils;
 mod windows;
 
 use app::{App, AppEvent};

@@ -35,10 +35,10 @@ use crate::api::{self, MainTask};
 use crate::blur::Blur;
 use crate::clipboard::Clipboard;
 use crate::error::{Error, StartError};
-use crate::guifont;
 use crate::input::Input;
-use crate::settings;
 use crate::startup;
+use crate::utils::guifont;
+use crate::utils::settings;
 use crate::windows::{GridSize, WindowConfig};
 
 /// Sarthi's app ID (Wayland) and window class (X11), and the name of its desktop file.

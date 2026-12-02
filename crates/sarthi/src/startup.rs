@@ -20,7 +20,7 @@ use rpc::neovim::{
 use rpc::sarthi::{FloatWindow, Settings, WindowOptions, WindowVariable};
 
 use crate::error::StartError;
-use crate::settings;
+use crate::utils::settings;
 
 /// The oldest Neovim sarthi works with, as major and minor version.
 pub const MINIMUM: (u64, u64) = (0, 12);

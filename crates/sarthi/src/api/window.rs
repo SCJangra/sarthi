@@ -12,7 +12,7 @@ use rpc::neovim::{Buffer, Window};
 use rpc::sarthi::{Font, PlaceRelative, WindowOptions, WindowPlace};
 
 use super::{Ctx, neovim_error};
-use crate::place;
+use crate::utils::place;
 
 /// A Lua table, as msgpack carries it: its keys and values.
 type Table = Vec<(Value, Value)>;

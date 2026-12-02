@@ -21,7 +21,7 @@ use rpc::sarthi::{
 use winit::event_loop::EventLoopProxy;
 
 use crate::app::{App, AppEvent};
-use crate::guifont;
+use crate::utils::guifont;
 
 /// Work only the main thread can do, which owns the window, the editor, the fonts and the settings.
 pub struct MainTask(Box<dyn FnOnce(&mut App) + Send>);
