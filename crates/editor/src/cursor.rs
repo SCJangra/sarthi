@@ -112,7 +112,7 @@ impl CursorState {
 
 		// In whole cells of where it goes, so a move to a window with other fonts counts its cells.
 		let cells = |from: u32, to: u32, size: u32| (from.abs_diff(to) + size / 2) / size.max(1);
-		let mode = mode_of(&self.mode_name).filter(|mode| mode_of(&self.drawn_mode) == Some(*mode));
+		let mode = Self::mode_of(&self.mode_name).filter(|mode| Self::mode_of(&self.drawn_mode) == Some(*mode));
 
 		let step =
 			CursorMove { rows: cells(from[1], to[1], cell.height), columns: cells(from[0], to[0], cell.width), mode };
@@ -121,17 +121,19 @@ impl CursorState {
 	}
 }
 
-/// The mode `vim.keymap.set()` names for a mode's name in `mode_change`, if it has one, e.g. [`Mode::Cmdline`] for
-/// `cmdline_insert`.
-fn mode_of(name: &str) -> Option<Mode> {
-	match name {
-		"normal" => Some(Mode::Normal),
-		"visual" | "visual_select" => Some(Mode::Visual),
-		"operator" => Some(Mode::OperatorPending),
-		"insert" | "replace" => Some(Mode::Insert),
-		"cmdline_normal" | "cmdline_insert" | "cmdline_replace" => Some(Mode::Cmdline),
-		"terminal" => Some(Mode::Terminal),
-		_ => None,
+impl CursorState {
+	/// The mode `vim.keymap.set()` names for a mode's name in `mode_change`, if it has one, e.g. [`Mode::Cmdline`] for
+	/// `cmdline_insert`.
+	fn mode_of(name: &str) -> Option<Mode> {
+		match name {
+			"normal" => Some(Mode::Normal),
+			"visual" | "visual_select" => Some(Mode::Visual),
+			"operator" => Some(Mode::OperatorPending),
+			"insert" | "replace" => Some(Mode::Insert),
+			"cmdline_normal" | "cmdline_insert" | "cmdline_replace" => Some(Mode::Cmdline),
+			"terminal" => Some(Mode::Terminal),
+			_ => None,
+		}
 	}
 }
 

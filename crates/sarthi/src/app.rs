@@ -15,7 +15,7 @@ use winit::platform::x11::WindowAttributesExtX11;
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::window::{CursorIcon, Window, WindowAttributes, WindowId};
 
-use editor::preedit::{Preedit, cursor_rect};
+use editor::preedit::Preedit;
 use editor::{Editor, Pointer, Redraw};
 use renderer::{Frame, Rect, Renderer, RendererConfig, RendererError};
 use rpc::neovim::{Notification, RedrawNotification};
@@ -425,7 +425,7 @@ impl App {
 	fn show(&mut self, redraw: Redraw) {
 		let Some(state) = &mut self.window else { return };
 		state.renderer.set_clear_color(redraw.background);
-		state.place_ime(cursor_rect(&redraw.layers));
+		state.place_ime(Preedit::cursor_rect(&redraw.layers));
 		state.renderer.set_layers(redraw.layers);
 		state.window.request_redraw();
 	}
@@ -540,7 +540,7 @@ impl App {
 				// focus, and the cursor may not have moved since.
 				if let Some(state) = &mut self.window {
 					state.ime_area = None;
-					state.place_ime(cursor_rect(state.renderer.layers()));
+					state.place_ime(Preedit::cursor_rect(state.renderer.layers()));
 				}
 			},
 			Ime::Disabled => self.editor.set_preedit(None),

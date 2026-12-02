@@ -14,7 +14,7 @@ use crate::cursor::CursorState;
 use crate::decoration::FloatStyle;
 use crate::grid::GridState;
 use crate::highlight::HighlightState;
-use crate::preedit::{PREEDIT_ID, Preedit};
+use crate::preedit::Preedit;
 use crate::screen::{GridPosition, Place, Placement, Pointer, Screen};
 
 /// Neovim's UI state, kept up to date from its redraw events (`:help ui-events`).
@@ -394,7 +394,7 @@ impl Editor {
 
 		let at = [x + cursor.col * cell.width, y + cursor.row * cell.height];
 		// The caret in what an input method composes moves at once.
-		if id != PREEDIT_ID {
+		if id != Preedit::LAYER_ID {
 			cursor.motion = self.cursor.motion_to(at, cell);
 		}
 		self.cursor.drawn(at);

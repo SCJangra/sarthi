@@ -20,12 +20,11 @@ use smart_default::SmartDefault;
 use text::{CellSize, FontId};
 pub(crate) use viewport::Viewport;
 
-use crate::compositor::cell_layer;
 use crate::cursor::CursorStyle;
 use crate::decoration::{Decorations, FloatStyle};
 use crate::grid::GridState;
 use crate::highlight::HighlightState;
-use crate::preedit::{Preedit, preedit_layer};
+use crate::preedit::Preedit;
 
 /// Neovim's grids, where each is shown, and how the windows they belong to look and scroll.
 #[derive(Debug, SmartDefault)]
@@ -276,7 +275,7 @@ impl Screen {
 			}
 		}
 		if let Some(preedit) = preedit
-			&& let Some(layer) = preedit_layer(&mut layers, preedit)
+			&& let Some(layer) = preedit.layer(&mut layers)
 		{
 			layers.push(layer);
 		}
@@ -397,7 +396,7 @@ impl Screen {
 	) -> Layer {
 		let cursor = cursor.filter(|(grid, _)| *grid == id).map(|(_, style)| style);
 		let (font, cell) = self.font_of(id);
-		let mut layer = cell_layer(&self.grids[&id], highlights, cursor, cell);
+		let mut layer = self.grids[&id].layer(highlights, cursor, cell);
 		// The grid's handle identifies its layer.
 		(layer.id, layer.font) = (u64::from(id.0), font);
 		(layer.x, layer.y) = (col * self.cell.width, row * self.cell.height);
@@ -455,7 +454,7 @@ impl Screen {
 		let hl_id = Some(highlights.group("MsgSeparator"));
 		line.set_line(0, 0, &[NvimGridCell { text: separator, hl_id, repeat: Some(width) }]);
 
-		let mut layer = cell_layer(&line, highlights, None, self.cell);
+		let mut layer = line.layer(highlights, None, self.cell);
 		// An id no grid has, since Neovim's grid ids are 32-bit.
 		(layer.id, layer.y) = (u64::from(u32::MAX) + 1, row * self.cell.height);
 		layer

@@ -123,7 +123,7 @@ impl HighlightState {
 			special: attrs.special.unwrap_or(defaults.special),
 			bold: attrs.bold,
 			italic: attrs.italic,
-			underline: underline(attrs),
+			underline: Self::underline(attrs),
 			strikethrough: attrs.strikethrough,
 			overline: attrs.overline,
 			blend: attrs.blend.unwrap_or(0).min(100),
@@ -131,17 +131,19 @@ impl HighlightState {
 	}
 }
 
-/// The underline style of `attrs`. Neovim sends one, but if several are set, the more specific one wins.
-fn underline(attrs: &HlAttrs) -> Option<Underline> {
-	[
-		(attrs.undercurl, Underline::Curly),
-		(attrs.underdouble, Underline::Double),
-		(attrs.underdotted, Underline::Dotted),
-		(attrs.underdashed, Underline::Dashed),
-		(attrs.underline, Underline::Single),
-	]
-	.into_iter()
-	.find_map(|(set, style)| set.then_some(style))
+impl HighlightState {
+	/// The underline style of `attrs`. Neovim sends one, but if several are set, the more specific one wins.
+	fn underline(attrs: &HlAttrs) -> Option<Underline> {
+		[
+			(attrs.undercurl, Underline::Curly),
+			(attrs.underdouble, Underline::Double),
+			(attrs.underdotted, Underline::Dotted),
+			(attrs.underdashed, Underline::Dashed),
+			(attrs.underline, Underline::Single),
+		]
+		.into_iter()
+		.find_map(|(set, style)| set.then_some(style))
+	}
 }
 
 #[cfg(test)]
