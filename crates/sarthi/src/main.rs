@@ -7,6 +7,7 @@ mod blur;
 mod clipboard;
 mod error;
 mod input;
+mod session;
 mod startup;
 mod utils;
 mod windows;
@@ -29,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 	event_loop.run_app(&mut app)?;
 
-	if app.nvim.is_err() {
+	if !app.session.is_running() {
 		std::process::exit(1);
 	}
 

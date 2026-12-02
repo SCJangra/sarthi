@@ -3,11 +3,10 @@
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
-use std::thread;
 
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, Ime, KeyEvent, WindowEvent};
+use winit::event::{ElementState, Ime, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{Key, NamedKey};
@@ -18,25 +17,20 @@ use winit::window::{CursorIcon, Window, WindowAttributes, WindowId};
 
 use editor::preedit::{Preedit, cursor_rect};
 use editor::{Editor, Pointer, Redraw};
-use flume::Receiver;
 use renderer::{Frame, Rect, Renderer, RendererConfig, RendererError};
-use rpc::client::{Message, Nvim};
-use rpc::neovim::{
-	ClientInfo, ClientVersion, InputMouseParams, Notification, RedrawNotification, UiAttachParams, UiOptions,
-	UiTryResizeParams,
-};
+use rpc::neovim::{Notification, RedrawNotification};
 use rpc::sarthi::{
-	CmdheightChangedArgs, FILES, FloatsChangedArgs, Font, FontFamily, FontSize, MODULES, STARTUP, Settings,
-	WinClosedArgs, WinScrolledArgs, WindowOptions, WindowVariable,
+	CmdheightChangedArgs, FloatsChangedArgs, Font, FontFamily, FontSize, Settings, WinScrolledArgs, WindowOptions,
+	WindowVariable,
 };
 use text::{CellSize, FontId, Fonts, TextSize};
 
-use crate::api::{self, MainTask};
+use crate::api::MainTask;
 use crate::blur::Blur;
 use crate::clipboard::Clipboard;
-use crate::error::{Error, StartError};
+use crate::error::Error;
 use crate::input::Input;
-use crate::startup;
+use crate::session::Session;
 use crate::utils::guifont;
 use crate::utils::settings;
 use crate::windows::{GridSize, WindowConfig};
@@ -59,11 +53,7 @@ pub struct App {
 	/// The `linespace` value last applied, in logical pixels.
 	pub linespace: i64,
 
-	/// Neovim, or why it didn't start, which the window shows instead.
-	pub nvim: Result<Nvim, StartError>,
-
-	/// Grid size last sent to Neovim, so resizes that don't change it aren't sent again.
-	pub ui_size: GridSize,
+	pub session: Session,
 
 	/// The fonts external windows asked for (`sarthi.font`), by window, so they're sized again with the main one.
 	pub window_fonts: HashMap<rpc::neovim::Window, Font>,
@@ -163,20 +153,7 @@ impl App {
 		args: &[OsString],
 		proxy: EventLoopProxy<AppEvent>,
 	) -> Result<Self, Error> {
-		let env = startup::login_environment();
-		// Requests from Neovim are rare, so a few threads are enough, even for requests nested in others.
-		let pool = rayon::ThreadPoolBuilder::new()
-			.num_threads(4)
-			.thread_name(|index| format!("sarthi-api-{index}"))
-			.build()?;
-		let nvim = startup::start(nvim, args, env.as_deref()).map(|(nvim, messages)| {
-			let ctx = api::Ctx::new(nvim.handle(), proxy.clone());
-			thread::spawn(move || forward(&messages, &proxy, &ctx, &pool));
-			nvim
-		});
-		if let Err(error) = &nvim {
-			eprintln!("sarthi: {error}");
-		}
+		let session = Session::start(nvim, args, proxy)?;
 
 		// Fonts the user names, and characters the chosen fonts lack, are found among the system's.
 		let mut fonts = Fonts::new();
@@ -197,8 +174,7 @@ impl App {
 			fonts,
 			guifont: String::new(),
 			linespace: 0,
-			nvim,
-			ui_size: GridSize { width: 0, height: 0 },
+			session,
 			window_fonts: HashMap::new(),
 			error: None,
 		})
@@ -336,51 +312,11 @@ impl App {
 		Ok((id, self.fonts.cell_size(id)))
 	}
 
-	fn attach_ui(&mut self, window: &Window) -> Result<(), Error> {
-		let size = self.grid_size(window);
-		let nvim = match &self.nvim {
-			Ok(nvim) => nvim,
-			// No Neovim to attach to: the window shows why.
-			Err(error) => {
-				startup::show(&mut self.editor, error, size.width, size.height);
-				self.ui_size = size;
-				return Ok(());
-			},
-		};
-
-		// With multigrid, Neovim draws each window to its own grid, and sarthi places and stacks them.
-		let options = UiOptions::all();
-		let params = UiAttachParams { width: size.width, height: size.height, options };
-
-		// Names sarthi's channel, so plugins can tell it's sarthi.
-		nvim.set_client_info(client_info())?;
-
-		// All before attaching, so before the user's config, which Neovim sources once a UI attached. A config can then
-		// check for sarthi (`if vim.g.sarthi then … end`) and use `require("sarthi")`.
-		nvim.set_var("sarthi", true)?;
-		let channel = nvim.channel()?;
-		if let Err(error) = nvim.exec_lua::<()>(STARTUP, (channel, MODULES, FILES)) {
-			tracing::warn!("Couldn't set up sarthi's Lua: {error}");
-		}
-		nvim.ui_attach(params)?;
-		self.ui_size = size;
-		Ok(())
-	}
-
-	fn resize_nvim_ui(&mut self, window: &Window) -> Result<(), Error> {
-		let size = self.grid_size(window);
-		if size == self.ui_size {
-			return Ok(());
-		}
-
-		let params = UiTryResizeParams { width: size.width, height: size.height };
-		match &self.nvim {
-			Ok(nvim) => nvim.ui_try_resize(params)?,
-			// Why it didn't start, on the new screen.
-			Err(error) => startup::show(&mut self.editor, error, size.width, size.height),
-		}
-		self.ui_size = size;
-		Ok(())
+	/// Resizes Neovim's grid to the cells that fit in the window.
+	fn resize_nvim_ui(&mut self) -> Result<(), Error> {
+		let Some(window) = self.window.as_ref().map(|state| state.window.clone()) else { return Ok(()) };
+		let size = self.grid_size(&window);
+		self.session.resize(&mut self.editor, size)
 	}
 
 	fn handle_nvim_notification(&mut self, notification: Notification) {
@@ -444,12 +380,8 @@ impl App {
 			},
 			Err(mistake) => {
 				if self.window_mistakes.get(&win) != Some(&mistake) {
-					let message = format!("sarthi: w:sarthi of window {}: {mistake}", win.0);
-					if let Ok(nvim) = &self.nvim
-						&& let Err(error) = nvim.show_error(&message)
-					{
-						tracing::warn!("Couldn't report a mistake in w:sarthi to Neovim: {error}");
-					}
+					self.session
+						.show_error(&format!("sarthi: w:sarthi of window {}: {mistake}", win.0));
 					self.window_mistakes.insert(win, mistake);
 				}
 				WindowOptions::default()
@@ -470,8 +402,7 @@ impl App {
 		if fonts_changed || self.editor.linespace() != self.linespace {
 			self.linespace = self.editor.linespace();
 			self.update_text_size();
-			let window = self.window.as_ref().map(|state| state.window.clone());
-			if let Some(Err(error)) = window.map(|window| self.resize_nvim_ui(&window)) {
+			if let Err(error) = self.resize_nvim_ui() {
 				tracing::warn!("Couldn't resize Neovim's grid to the new cell size: {error}");
 			}
 			redraw = self.editor.refresh().unwrap_or(redraw);
@@ -503,21 +434,15 @@ impl App {
 		let applied = guifont::parse(&self.guifont).and_then(|font| {
 			if font.size == FontSize::Main {
 				let value = guifont::with_size(&self.guifont, TextSize::points(self.config.font_size));
-				let nvim = self.nvim.as_ref().map_err(ToString::to_string)?;
-				return nvim
-					.set_string_option_later("guifont", value)
-					.map_err(|error| error.to_string());
+				return self.session.set_string_option_later("guifont", value);
 			}
 			self.fonts.choose(font.family.or(&[])).map_err(|error| error.to_string())?;
 			self.font = font;
 			Ok(())
 		});
 
-		if let Err(error) = applied
-			&& let Ok(nvim) = &self.nvim
-			&& let Err(error) = nvim.show_error(&format!("guifont: {error}"))
-		{
-			tracing::warn!("Couldn't report a guifont error to Neovim: {error}");
+		if let Err(error) = applied {
+			self.session.show_error(&format!("guifont: {error}"));
 		}
 	}
 
@@ -531,11 +456,7 @@ impl App {
 	fn tell_unsupported(&mut self) {
 		let Some(state) = &self.window else { return };
 		for message in state.unsupported(&self.settings) {
-			if let Ok(nvim) = &self.nvim
-				&& let Err(error) = nvim.show_warning(message)
-			{
-				tracing::warn!("Couldn't warn Neovim about a setting: {error}");
-			}
+			self.session.show_warning(message);
 		}
 	}
 
@@ -595,27 +516,6 @@ impl App {
 		Ok(())
 	}
 
-	/// Sends mouse events to Neovim. Errors mean the connection closed, after which the app exits anyway.
-	fn send_mouse(&self, events: impl IntoIterator<Item = InputMouseParams>) {
-		for event in events {
-			if let Ok(nvim) = &self.nvim
-				&& let Err(error) = nvim.input_mouse(event)
-			{
-				tracing::warn!("Couldn't send a mouse event to Neovim: {error}");
-			}
-		}
-	}
-
-	/// Types a key press in Neovim. Errors mean the connection closed, after which the app exits anyway.
-	fn send_key(&self, event: &KeyEvent) {
-		let Some(keys) = self.input.keys(event) else { return };
-		if let Ok(nvim) = &self.nvim
-			&& let Err(error) = nvim.input(&keys)
-		{
-			tracing::warn!("Couldn't send {keys} to Neovim: {error}");
-		}
-	}
-
 	/// Shows the text the input method is composing at the cursor, and types what it commits.
 	fn input_method(&mut self, ime: Ime) {
 		match ime {
@@ -626,12 +526,7 @@ impl App {
 			},
 			Ime::Commit(text) => {
 				self.editor.set_preedit(None);
-				let keys = Input::committed_text(&text);
-				if let Ok(nvim) = &self.nvim
-					&& let Err(error) = nvim.input(&keys)
-				{
-					tracing::warn!("Couldn't send {keys} to Neovim: {error}");
-				}
+				self.session.input(&Input::committed_text(&text));
 			},
 			Ime::Enabled => {
 				self.editor.set_preedit(None);
@@ -669,7 +564,8 @@ impl ApplicationHandler<AppEvent> for App {
 			},
 		};
 
-		if let Err(error) = self.attach_ui(&window) {
+		let size = self.grid_size(&window);
+		if let Err(error) = self.session.attach(&mut self.editor, size) {
 			self.exit_with_error(event_loop, error);
 			return;
 		}
@@ -691,18 +587,14 @@ impl ApplicationHandler<AppEvent> for App {
 			// Neovim quits, asking about unsaved changes first, and sarthi exits when it does (`AppEvent::NvimExited`).
 			// Without Neovim, it closes at once.
 			WindowEvent::CloseRequested => {
-				let asked = self.nvim.as_ref().map(|nvim| nvim.ask_to_quit());
-				if let Ok(Err(error)) = &asked {
-					tracing::warn!("Couldn't ask Neovim to quit: {error}");
-				}
-				if !matches!(asked, Ok(Ok(()))) {
+				if !self.session.ask_to_quit() {
 					self.window = None;
 					event_loop.exit();
 				}
 			},
 			WindowEvent::Resized(_) => {
 				self.resize_renderer();
-				if let Err(error) = self.resize_nvim_ui(&window) {
+				if let Err(error) = self.resize_nvim_ui() {
 					self.exit_with_error(event_loop, error);
 				}
 			},
@@ -711,7 +603,7 @@ impl ApplicationHandler<AppEvent> for App {
 				self.update_float_styles();
 				self.update_text_size();
 				self.refresh();
-				if let Err(error) = self.resize_nvim_ui(&window) {
+				if let Err(error) = self.resize_nvim_ui() {
 					self.exit_with_error(event_loop, error);
 					return;
 				}
@@ -720,24 +612,22 @@ impl ApplicationHandler<AppEvent> for App {
 			},
 			WindowEvent::ModifiersChanged(modifiers) => self.input.set_modifiers(modifiers.state()),
 			WindowEvent::CursorMoved { position, .. } => {
-				let event = self.input.moved(position, &self.editor);
-				self.send_mouse(event);
+				self.session.input_mouse(self.input.moved(position, &self.editor));
 				self.update_pointer(&window);
 			},
 			WindowEvent::CursorLeft { .. } => self.input.left(),
 			WindowEvent::MouseInput { state, button, .. } => {
-				let event = self.input.button(button, state, &self.editor);
-				self.send_mouse(event);
+				self.session.input_mouse(self.input.button(button, state, &self.editor));
 				// A drag may end over something else.
 				self.update_pointer(&window);
 			},
 			WindowEvent::MouseWheel { delta, .. } => {
-				let events = self.input.wheel(delta, &self.editor, self.cell_size());
-				self.send_mouse(events);
+				self.session
+					.input_mouse(self.input.wheel(delta, &self.editor, self.cell_size()));
 			},
 			// Synthetic presses are keys already held when the window gained focus.
 			// Without Neovim, Enter, Esc and q close the window.
-			WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if self.nvim.is_err() => {
+			WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if !self.session.is_running() => {
 				let closes = matches!(
 					event.logical_key.as_ref(),
 					Key::Named(NamedKey::Enter | NamedKey::Escape) | Key::Character("q")
@@ -749,17 +639,17 @@ impl ApplicationHandler<AppEvent> for App {
 			// While an input method composes text, keys like Backspace and Enter edit it, and aren't Neovim's. X11 holds
 			// them back itself; Wayland leaves it to the compositor and the input method.
 			WindowEvent::KeyboardInput { is_synthetic: false, .. } if self.editor.is_composing() => (),
-			WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => self.send_key(&event),
+			WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => {
+				if let Some(keys) = self.input.keys(&event) {
+					self.session.input(&keys);
+				}
+			},
 			WindowEvent::Ime(ime) => self.input_method(ime),
 			WindowEvent::Focused(focused) => {
 				// The cursor shows whether keys go here.
 				self.editor.set_focused(focused);
 				self.refresh();
-				if let Ok(nvim) = &self.nvim
-					&& let Err(error) = nvim.ui_set_focus(focused)
-				{
-					tracing::warn!("Couldn't tell Neovim about focus: {error}");
-				}
+				self.session.set_focus(focused);
 			},
 			WindowEvent::RedrawRequested => {
 				if let Err(error) = self.redraw() {
@@ -777,33 +667,4 @@ impl ApplicationHandler<AppEvent> for App {
 			AppEvent::NvimExited => event_loop.exit(),
 		}
 	}
-}
-
-/// How sarthi introduces itself to Neovim (`:help nvim_set_client_info()`).
-fn client_info() -> ClientInfo {
-	let number = |part: &str| part.parse().unwrap_or(0);
-	let version = ClientVersion {
-		major: number(env!("CARGO_PKG_VERSION_MAJOR")),
-		minor: number(env!("CARGO_PKG_VERSION_MINOR")),
-		patch: number(env!("CARGO_PKG_VERSION_PATCH")),
-	};
-	ClientInfo { name: String::from("sarthi"), version, kind: "ui" }
-}
-
-/// Passes what Neovim sends on, until the connection closes: notifications to the main thread, and requests to the
-/// API's `pool`.
-fn forward(messages: &Receiver<Message>, main: &EventLoopProxy<AppEvent>, ctx: &api::Ctx, pool: &rayon::ThreadPool) {
-	for message in messages.iter() {
-		match message {
-			Message::Notification(Notification::WinClosed(WinClosedArgs { win })) => ctx.forget(win),
-			Message::Notification(notification) => _ = main.send_event(AppEvent::Nvim(notification)),
-			Message::Request(request) => {
-				let ctx = ctx.clone();
-				pool.spawn(move || api::handle(&ctx, request));
-			},
-		}
-	}
-
-	// The message stream only ends once the connection to Neovim is closed.
-	_ = main.send_event(AppEvent::NvimExited);
 }
