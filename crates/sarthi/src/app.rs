@@ -189,7 +189,7 @@ impl App {
 		Ok(Self {
 			font: Font {
 				family: FontFamily::Named(Vec::new()),
-				size: FontSize::Points(guifont::points(config.font_size)),
+				size: FontSize::Points(TextSize::points(config.font_size)),
 			},
 			mouse: Mouse::new(Settings::default().touchpad.scroll_speed),
 			pointer: Pointer::Arrow,
@@ -258,13 +258,8 @@ impl App {
 	/// Size of text of `points` in `window`, in physical pixels, with the line space and underlines of the main font's
 	/// text.
 	fn text_size_of(&self, window: &Window, points: f32) -> TextSize {
-		let scale = window.scale_factor();
-		// Logical pixels like the font size, in whole physical ones.
-		let line_space = (self.linespace as f64 * scale)
-			.round()
-			.clamp(f64::from(i32::MIN), f64::from(i32::MAX));
-		let underlines = settings::underlines(&self.settings).scaled(scale as f32);
-		TextSize { font_size: guifont::pixels(points) * scale as f32, line_space: line_space as i32, underlines }
+		let underlines = settings::underlines(&self.settings);
+		TextSize::scaled(points, self.linespace, underlines, window.scale_factor())
 	}
 
 	/// Size of a grid cell, in physical pixels: of the main fonts, as last sized (see [`App::update_text_size`]).
@@ -331,7 +326,7 @@ impl App {
 
 	/// The main font's families, and its size in points.
 	pub(crate) fn main_font(&self) -> (&[String], f32) {
-		(self.font.family.or(&[]), self.font.size.or(guifont::points(self.config.font_size)))
+		(self.font.family.or(&[]), self.font.size.or(TextSize::points(self.config.font_size)))
 	}
 
 	/// The fonts of `font` in `window`, and the size of their cells: the main font's families and size where it has none
@@ -512,7 +507,7 @@ impl App {
 		self.guifont = self.editor.guifont().to_owned();
 		let applied = guifont::parse(&self.guifont).and_then(|font| {
 			if font.size == FontSize::Main {
-				let value = guifont::with_size(&self.guifont, guifont::points(self.config.font_size));
+				let value = guifont::with_size(&self.guifont, TextSize::points(self.config.font_size));
 				let nvim = self.nvim.as_ref().map_err(ToString::to_string)?;
 				return nvim
 					.set_string_option_later("guifont", value)

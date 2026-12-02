@@ -5,9 +5,6 @@ use std::ops::RangeInclusive;
 
 use rpc::sarthi::{Font, FontFamily, FontSize};
 
-/// Logical pixels in a point: a point is 1/72 inch, a logical pixel 1/96.
-const PIXELS_PER_POINT: f32 = 96.0 / 72.0;
-
 /// Reads `guifont` into the main font. Options may follow any family; underscores in names stand for spaces, like in
 /// gVim. Without `:h` the size is [`FontSize::Main`]: `guifont` has none yet.
 pub fn parse(value: &str) -> Result<Font, String> {
@@ -35,16 +32,6 @@ pub fn parse(value: &str) -> Result<Font, String> {
 
 /// Font sizes the size functions (`require("sarthi").set_font_size()` …) and windows' fonts take, in points.
 const SIZES: RangeInclusive<f32> = 4.0..=96.0;
-
-/// Points in `pixels` logical pixels.
-pub fn points(pixels: f32) -> f32 {
-	pixels / PIXELS_PER_POINT
-}
-
-/// Logical pixels in a font size of `points`.
-pub fn pixels(points: f32) -> f32 {
-	points * PIXELS_PER_POINT
-}
 
 /// `points`, or what's wrong with it: a size outside [`SIZES`].
 pub fn checked(points: f32) -> Result<f32, String> {
@@ -82,7 +69,7 @@ pub fn with_size(guifont: &str, points: f32) -> String {
 mod tests {
 	use rpc::sarthi::{Font, FontFamily, FontSize};
 
-	use super::{changed, checked, parse, pixels, with_size};
+	use super::{changed, checked, parse, with_size};
 
 	fn named(names: &[&str]) -> FontFamily {
 		FontFamily::Named(names.iter().map(|name| name.to_string()).collect())
@@ -109,7 +96,6 @@ mod tests {
 
 	#[test]
 	fn sizes() {
-		assert_eq!(pixels(12.0), 16.0);
 		assert_eq!(changed(16.0, 1.0), 17.0);
 		// Kept within the sizes for changes, an error otherwise.
 		assert_eq!((changed(95.0, 5.0), changed(5.0, -5.0)), (96.0, 4.0));
