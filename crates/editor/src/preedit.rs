@@ -170,11 +170,14 @@ mod tests {
 		let mut layers = [layer()];
 		let shown = preedit_layer(&mut layers, &preedit("ab", None)).unwrap();
 		assert_eq!((shown.x, shown.y, shown.width, shown.height), (120, 60, 2, 1));
+
 		let texts: Vec<&str> = shown.cells.iter().map(|cell| cell.text.as_str()).collect();
 		assert_eq!(texts, ["a", "b"]);
+
 		let first = shown.cells[0];
 		assert_eq!((first.background, first.blend, first.style.foreground), (BG, 0, FG));
 		assert_eq!(first.decoration.underline, Some(Underline::Single));
+
 		// No caret: the cursor is hidden, rather than drawn under the text.
 		assert_eq!(shown.cursor, None);
 		assert_eq!(layers[0].cursor, None);
@@ -196,6 +199,7 @@ mod tests {
 		let caret = shown.cursor.unwrap();
 		assert_eq!((caret.col, caret.color, caret.motion), (2, 0xFF0000, None));
 		assert_eq!(caret.shape, CursorShape::Bar { orientation: BarOrientation::Vertical, percentage: 15 });
+
 		// At the end, a cell after the text holds it.
 		let shown = preedit_layer(&mut [layer()], &preedit("ab", Some(2))).unwrap();
 		assert_eq!((shown.width, shown.cursor.map(|caret| caret.col)), (3, Some(2)));

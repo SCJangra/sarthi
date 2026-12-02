@@ -100,6 +100,7 @@ impl Faces {
 		if let Some(&face) = self.fallbacks.get(&c) {
 			return face;
 		}
+
 		let recent = self
 			.recent
 			.clone()
@@ -110,6 +111,7 @@ impl Faces {
 			self.recent.push(face);
 			Some(face)
 		});
+
 		self.fallbacks.insert(c, face);
 		face
 	}
@@ -120,8 +122,10 @@ impl Faces {
 		let style = if italic { Style::Italic } else { Style::Normal };
 		let families = &[Family::Name(family)];
 		let query = Query { families, weight: Weight(weight), style, ..Query::default() };
+
 		let id = FaceId(self.database.query(&query)?);
 		let own = self.database.face(id.0)?.weight.0;
+
 		let weight = match self.loaded(id)?.weight_axis() {
 			Some((min, max)) => weight.clamp(min, max),
 			None => own,
@@ -137,8 +141,10 @@ impl Faces {
 			let is_emoji = face.families.iter().any(|(family, _)| family.contains("Emoji"));
 			(emoji && !is_emoji, !face.monospaced)
 		};
+
 		let mut faces: Vec<_> = self.database.faces().filter(|face| face.style == Style::Normal).collect();
 		faces.sort_by_key(|face| rank(face));
+
 		faces.into_iter().map(|face| FaceId(face.id)).find(|&id| {
 			self.database
 				.with_face_data(id.0, |data, index| {

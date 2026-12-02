@@ -65,6 +65,7 @@ mod tests {
 		assert_eq!(kind(&["--version"]), ErrorKind::DisplayVersion);
 		assert_eq!(kind(&["--help"]), ErrorKind::DisplayHelp);
 		assert_eq!(kind(&["--nvim"]), ErrorKind::InvalidValue);
+
 		// After Neovim's arguments, or `--`, all Neovim's.
 		assert_eq!(parse(&["file", "--nvim", "x"]), ("nvim".into(), vec!["file".into(), "--nvim".into(), "x".into()]));
 		assert_eq!(parse(&["--", "--help"]), ("nvim".into(), vec!["--help".into()]));

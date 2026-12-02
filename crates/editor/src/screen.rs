@@ -307,6 +307,7 @@ impl Screen {
 				([f64::from(col * self.cell.width), f64::from(row * self.cell.height)], self.cell)
 			},
 		};
+
 		let row = ((y - top) / f64::from(cell.height)).floor() as i64;
 		let col = ((x - left) / f64::from(cell.width)).floor() as i64;
 		Some((row, col))
@@ -434,6 +435,7 @@ impl Screen {
 			Some(Some(animation)) => Some(crate::motion(animation.curve_for(lines))?),
 			None => None,
 		};
+
 		let Edges { top, right, bottom, left } = viewport.margins;
 		Some(Scroll {
 			rows: viewport.scrolled.clamp(i32::MIN.into(), i32::MAX.into()) as i32,
@@ -578,6 +580,7 @@ impl Screen {
 			[grid.width * self.cell.width, rows * self.cell.height]
 		});
 		let place = self.places.get(&win).copied().unwrap_or(Place::Center);
+
 		// A window's text's top-left corner and cells, by its grid, since every window has a viewport.
 		let origin = |win: Window| {
 			let (&grid, viewport) = self.viewports.iter().find(|(_, viewport)| viewport.win == Some(win))?;
@@ -595,6 +598,7 @@ impl Screen {
 			};
 			Some(([corner[0] + left * cell.width, corner[1] + top * cell.height], cell))
 		};
+
 		place.position(outer, screen, self.cell, f64::from(self.decorations.scale()), origin)
 	}
 
@@ -649,6 +653,7 @@ impl Screen {
 			Placement::Tiled { row, col } => Some((*row, *col, self.grids.get(id)?)),
 			_ => None,
 		});
+
 		let mut pointer = Pointer::Arrow;
 		for (top, left, grid) in windows {
 			let (bottom, right) = (top + grid.height, left + grid.width);
@@ -684,6 +689,7 @@ impl Screen {
 		if *layer_height <= height {
 			return;
 		}
+
 		*layer_height = height;
 		cells.truncate((height * *width) as usize);
 		if cursor.is_some_and(|cursor| cursor.row >= height) {
@@ -728,6 +734,7 @@ mod tests {
 			win_pos(9, 3, 0),
 			win_pos(2, 0, 6),
 		];
+
 		let ids: Vec<u64> = placement(&flush(&mut editor, events)).iter().map(|(id, ..)| *id).collect();
 		assert_eq!(ids, [1, 2, 9, 7, 6]);
 	}
@@ -787,6 +794,7 @@ mod tests {
 	fn cursor_is_drawn_in_its_window() {
 		let mut editor = screen();
 		let redraw = flush(&mut editor, vec![win_pos(2, 0, 6), line(2, 0, "ab"), goto(2, 0, 1)]);
+
 		let cursor = |index: usize| {
 			let layer = &redraw.layers[index];
 			layer.cursor.map(|cursor| (cursor.row, cursor.col))
@@ -821,6 +829,7 @@ mod tests {
 			&mut editor,
 			vec![win_pos(2, 0, 0), RedrawNotification::WinViewportMargins(vec![margins]), viewport(2, 9, 0)],
 		);
+
 		let redraw = flush(&mut editor, vec![viewport(2, 9, -1), line(2, 1, "a")]);
 		assert_eq!(scroll_of(&redraw, 2), Some((-1, 1, 3, 1, 3)));
 	}
@@ -1311,10 +1320,12 @@ mod tests {
 		let mut editor = screen();
 		let outline = Some(OutlineStyle { width: 2.0, highlight: String::from("FloatBorder"), color: None });
 		editor.set_default_float_style(FloatStyle { outline, padding: Some(Edges::all(2.0)), ..FloatStyle::default() });
+
 		// Placed at row 2, column 2: drawn there whatever its style, with no frame to move it.
 		let redraw = flush(&mut editor, vec![resize(3, 2, 1), float(3, 2, 2, 1)]);
 		let layer = redraw.layers.iter().find(|layer| layer.id == 3).unwrap();
 		assert_eq!((layer.x, layer.y, layer.padding, layer.outline), (2 * 8, 2 * 16, Edges::default(), None));
+
 		// The mouse finds its cells where Neovim placed them.
 		assert_eq!(editor.grid_at(17.0, 33.0), Some(GridPosition { grid: Grid(3), row: 0, col: 0 }));
 		assert_eq!(editor.grid_at(25.0, 33.0), Some(GridPosition { grid: Grid(3), row: 0, col: 1 }));
@@ -1563,6 +1574,7 @@ mod tests {
 	fn the_message_grid_covers_its_rows_only() {
 		let mut editor = screen();
 		flush(&mut editor, vec![resize(3, 10, 5), messages(3, false, 2)]);
+
 		let at = |row, col| {
 			let (x, y) = middle(row, col);
 			editor.grid_at(x, y)

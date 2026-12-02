@@ -47,10 +47,12 @@ impl LoadedFace {
 		// may crash. Fonts are rarely changed while in use, and reading whole files instead would cost far more memory.
 		let (data, index) = unsafe { database.make_shared_face_data(id.0) }?;
 		let font = FontRef::from_index((*data).as_ref(), index as usize)?;
+
 		let weight_axis = font
 			.variations()
 			.find(|axis| axis.tag() == Self::WGHT)
 			.map(|axis| (axis.min_value() as u16, axis.max_value() as u16));
+
 		let (offset, key) = (font.offset, font.key);
 		Some(Self { data, index, offset, key, weight_axis, shaping: FxHashMap::default() })
 	}

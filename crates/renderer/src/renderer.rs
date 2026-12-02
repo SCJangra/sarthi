@@ -359,6 +359,7 @@ fn covered(piece: &Piece, corners: [[f32; 2]; 4]) -> Rect<u32> {
 	let (clip, layer) = (piece.clip, piece.layer.rect());
 	let (mut low, mut high) = ([clip.x, clip.y], [clip.right(), clip.bottom()]);
 	let layer = [[layer.x, layer.y], [layer.right(), layer.bottom()]];
+
 	for axis in 0..2 {
 		let (least, most) = corners
 			.iter()
@@ -366,6 +367,7 @@ fn covered(piece: &Piece, corners: [[f32; 2]; 4]) -> Rect<u32> {
 		low[axis] = low[axis].max(layer[0][axis]).max(least.floor().max(0.0) as u32);
 		high[axis] = high[axis].min(layer[1][axis]).min(most.ceil().max(0.0) as u32);
 	}
+
 	Rect::new(low[0], low[1], high[0].saturating_sub(low[0]), high[1].saturating_sub(low[1]))
 }
 
@@ -461,11 +463,13 @@ fn without(layer: &Layer, region: &SlidingRegion) -> Layer {
 	let Some(&first) = layer.cells.first() else { return layer.clone() };
 	let text = ArrayString::from(" ").unwrap_or_default();
 	let blank = RenderCell { text, blend: 100, decoration: Decoration::default(), ..first };
+
 	let mut cells = layer.cells.clone();
 	for row in top..(top + region.height).min(layer.height) {
 		let start = layer.index(row, left);
 		cells[start..start + region.layer.width as usize].fill(blank);
 	}
+
 	Layer { cells, cursor: None, scroll: None, shadow: layer.shadow.clone(), ..*layer }
 }
 
@@ -533,6 +537,7 @@ fn layer_quads(
 				.push(outline_quad(layer.outer_rect(), outline, layer.corner_radius, srgb));
 		}
 	}
+
 	let quads = &mut frame.quads;
 	let start = quads.len();
 	// The shape of a cursor on its way stands in for its background or bar.
@@ -544,6 +549,7 @@ fn layer_quads(
 	if piece.kind == PieceKind::Cursor && !moving {
 		cursor_quad(quads, layer, lines.thickness, srgb);
 	}
+
 	for quad in &mut quads[start..] {
 		quad.rect[1] += piece.offset;
 		// Cut to the layer's rounded corners, which don't move with sliding text.
@@ -551,6 +557,7 @@ fn layer_quads(
 			(quad.clip, quad.clip_radius) = (clip.into(), [radius, 0.0]);
 		}
 	}
+
 	let end = quads.len();
 	let (rect, radius) = piece.round.unwrap_or((layer.rect().to_f32(), 0.0));
 	quads.push(Quad { corner_radius: radius, ..Quad::fill(rect.into(), [0.0; 4]) });
@@ -824,12 +831,14 @@ mod tests {
 			layer.cells[0].blend = blend;
 			layer
 		};
+
 		// White, half see-through, over red.
 		let Some(pixel) = middle_pixel(&[cell(1, " ", 0xFF0000), blended(50)]) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
 		assert!(pixel[0] == 255 && (126..=129).contains(&pixel[1]) && pixel[1] == pixel[2], "{pixel:?}");
+
 		// All the way see-through: only the red.
 		assert_eq!(middle_pixel(&[cell(1, " ", 0xFF0000), blended(100)]).unwrap(), [255, 0, 0, 255]);
 	}
@@ -843,10 +852,12 @@ mod tests {
 		let area = vec![crate::Rect::new(3 * CELL.width, 0, CELL.width, CELL.height)];
 		let shadow = crate::LayerShadow { shadow, area, radius: 0.0 };
 		let layer = Layer { x: 3 * CELL.width, shadow: Some(shadow), ..clear };
+
 		let Some((pixels, cell)) = drawn(&[layer], None) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let at = |x: u32| pixels[(9 * WIDTH + x) as usize];
 		// Under the cell, nothing: like CSS's box-shadow, only outside it.
 		assert_eq!(at(3 * cell.width + cell.width / 2), [0, 0, 0, 255]);
@@ -886,10 +897,12 @@ mod tests {
 		let white = cell(1, " ", 0xFFFFFF);
 		let outline = crate::Outline { width: 1.0, color: 0xFF0000 };
 		let layer = Layer { x: 3 * CELL.width, outline: Some(outline), ..white };
+
 		let Some((pixels, cell)) = drawn(&[layer], None) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let at = |x: u32| pixels[(9 * WIDTH + x) as usize];
 		let left = 3 * cell.width;
 		// Just outside the cell, the line; further out, nothing; the cell itself keeps its own pixels.
@@ -902,10 +915,12 @@ mod tests {
 		// A white cell at column 3 with corners rounded by 3 px, on black.
 		let white = cell(1, " ", 0xFFFFFF);
 		let layer = Layer { x: 3 * CELL.width, corner_radius: 3.0, ..white };
+
 		let Some((pixels, cell)) = drawn(&[layer], None) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let at = |x: u32, y: u32| pixels[(y * WIDTH + x) as usize];
 		let left = 3 * cell.width;
 		// The corner pixel is outside the curve; along the edges and in the middle, the cell.
@@ -927,10 +942,12 @@ mod tests {
 			// The menu's corner pixel, and one just above its straight top edge.
 			Some((u32::from(red(20, 3)), u32::from(red(30, 2))))
 		};
+
 		let Some((corner, edge)) = reds(6.0) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		// Its corner is cut off, so shadowed, but lightly: the shadow follows the curve, past the corner of the square.
 		assert!(0 < corner && corner * 2 < edge, "{corner} {edge}");
 	}
@@ -946,10 +963,12 @@ mod tests {
 			let left = 3 * cell.width;
 			Some((at(left, 0), at(left + 4, 9)))
 		};
+
 		let Some(square) = corner_of(0.0) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let white = [255, 255, 255, 255];
 		assert_eq!(square, (white, white));
 		// The corner pixel is outside the curve, the middle inside.
@@ -963,10 +982,12 @@ mod tests {
 		let outline = Some(crate::Outline { width: 1.0, color: 0xFF0000 });
 		let padding_background = (0x00FF00, 0);
 		let layer = Layer { x: 3 * CELL.width, padding: crate::Edges::all(2), padding_background, outline, ..white };
+
 		let Some((pixels, cell)) = drawn(&[layer], None) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let at = |x: u32| pixels[(9 * WIDTH + x) as usize];
 		let left = 3 * cell.width;
 		// The cell, its padding in the window's background, not the cell's, then the outline around it, then nothing.
@@ -1005,10 +1026,12 @@ mod tests {
 	fn gpu_an_outline_cursor_leaves_its_cell_as_it_is() {
 		// A red outline around a black cell.
 		let layer = with_cursor(cell(1, " ", 0x000000), crate::CursorShape::Outline);
+
 		let Some((pixels, cell)) = drawn(&[layer], None) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let at = |x: u32, y: u32| pixels[(y * WIDTH + x) as usize];
 		assert_eq!(at(cell.width / 2, 9), [0, 0, 0, 255]);
 		assert_eq!((at(0, 9), at(cell.width / 2, 0)), ([255, 0, 0, 255], [255, 0, 0, 255]));

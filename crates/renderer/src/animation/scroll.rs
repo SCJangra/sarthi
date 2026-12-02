@@ -250,8 +250,10 @@ mod tests {
 				decoration: Decoration::default(),
 			})
 			.collect();
+
 		let width = rows[0].len() as u32;
 		let scroll = (scroll != 0).then_some(Scroll { rows: scroll, top, bottom, left: 0, right: width, motion: None });
+
 		Layer {
 			id: 1,
 			x: 0,
@@ -306,6 +308,7 @@ mod tests {
 		let [mut scrolled] = [layer(&["b", "c", "d"], 1, 0, 3)];
 		scrolled.cells[1].blend = 30;
 		let scrolled = [scrolled];
+
 		scrolls.update(&shown, &scrolled, now);
 		// The renderer leaves the region out of the layer under it (see `pieces`).
 		assert!(region(&scrolls, &scrolled[0], now).is_some());

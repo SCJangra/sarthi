@@ -127,12 +127,14 @@ impl RpcClientInner {
 			tracing::error!("Skipping RPC message that failed to deserialize: {err}");
 			return;
 		};
+
 		// Decoded again, through a value, for serde's message, e.g. "invalid type: string, expected u32", rather than
 		// rmp_serde's about msgpack markers. Only mismatched requests take this way.
 		let message = match rmpv::ext::from_value::<Request>(rmpv::Value::Array(vec![method, params])) {
 			Err(rmpv::ext::Error::Syntax(message)) => message,
 			Ok(_) => err.to_string(),
 		};
+
 		tracing::warn!("Request {id} from Neovim doesn't match: {message}");
 		Responder::new(id, self.replies.clone()).respond::<()>(Err(message));
 	}

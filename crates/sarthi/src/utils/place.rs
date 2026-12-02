@@ -93,20 +93,27 @@ mod tests {
 	fn mistakes() {
 		let error = |given: WindowPlace| place(Some(&given)).unwrap_err();
 		assert!(error(WindowPlace::default()).contains("one of `center` or `relative`"));
+
 		let both = WindowPlace { center: Some(true), relative: Some(PlaceRelative::Editor), ..WindowPlace::default() };
 		assert!(error(both).contains("one of"));
+
 		let centered_at = WindowPlace { center: Some(true), row: Some(1.0), ..WindowPlace::default() };
 		assert!(error(centered_at).contains("go with `relative`"));
+
 		let centered_by =
 			WindowPlace { center: Some(true), offset: Some(PlaceOffset { x: 1.0, y: 0.0 }), ..WindowPlace::default() };
 		assert!(error(centered_by).contains("go with `relative`"));
+
 		let no_win = WindowPlace { relative: Some(PlaceRelative::Win), ..WindowPlace::default() };
 		assert!(error(no_win).contains("needs `win`"));
+
 		let stray_win =
 			WindowPlace { relative: Some(PlaceRelative::Editor), win: Some(Window(1)), ..WindowPlace::default() };
 		assert!(error(stray_win).contains("`win` goes with"));
+
 		let nan = WindowPlace { relative: Some(PlaceRelative::Editor), row: Some(f64::NAN), ..WindowPlace::default() };
 		assert!(error(nan).contains("numbers"));
+
 		assert!(error(WindowPlace { center: Some(false), ..WindowPlace::default() }).contains("only `true`"));
 	}
 }

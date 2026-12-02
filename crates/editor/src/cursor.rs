@@ -109,9 +109,11 @@ impl CursorState {
 	/// curve of `none`.
 	pub fn motion_to(&self, to: [u32; 2], cell: CellSize) -> Option<CursorMotion> {
 		let from = self.drawn_at.filter(|_| self.animation.enabled && self.focused)?;
+
 		// In whole cells of where it goes, so a move to a window with other fonts counts its cells.
 		let cells = |from: u32, to: u32, size: u32| (from.abs_diff(to) + size / 2) / size.max(1);
 		let mode = mode_of(&self.mode_name).filter(|mode| mode_of(&self.drawn_mode) == Some(*mode));
+
 		let step =
 			CursorMove { rows: cells(from[1], to[1], cell.height), columns: cells(from[0], to[0], cell.width), mode };
 		let step = self.animation.for_move(&step);
@@ -256,8 +258,10 @@ mod tests {
 		let mut cursor = CursorState::default();
 		cursor.drawn([0, 0]);
 		assert!(cursor.motion_to([100, 0], CELL).is_some());
+
 		cursor.set_focused(false);
 		assert_eq!(cursor.motion_to([100, 0], CELL), None);
+
 		cursor.set_focused(true);
 		cursor.set_animation(CursorAnimationSettings { enabled: false, ..Default::default() });
 		assert_eq!(cursor.motion_to([100, 0], CELL), None);

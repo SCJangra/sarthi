@@ -214,6 +214,7 @@ mod tests {
 	fn editor() -> Editor {
 		let mut editor = Editor::default();
 		editor.set_cell_size(CELL);
+
 		let resize = |grid, width, height| {
 			RedrawNotification::GridResize(vec![GridResizeEvent { grid: Grid(grid), width, height }])
 		};
@@ -225,6 +226,7 @@ mod tests {
 			RedrawNotification::MouseOn,
 			RedrawNotification::Flush,
 		]);
+
 		editor
 	}
 
@@ -282,8 +284,10 @@ mod tests {
 	fn modifiers_and_other_buttons() {
 		let (editor, mut mouse) = (editor(), Mouse::new(3.0));
 		mouse.moved(at(0.0, 0.0), &editor, NONE);
+
 		let modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
 		let press = mouse.button(WinitButton::Back, ElementState::Pressed, &editor, modifiers);
+
 		let expected = InputMouseParams {
 			input: MouseInput::Press(MouseButton::X1),
 			modifiers: String::from("SC"),

@@ -42,10 +42,12 @@ pub fn window_scroll(
 /// pixels (see [`style`]).
 pub fn float_style(settings: &Settings, window: &FloatWindow, options: &WindowOptions) -> FloatStyle {
 	let mut style = style(&settings.window.with(options), &window.filetype, window.winblend);
+
 	// In the color Neovim has for its highlight group, which sarthi may not know.
 	if let Some(outline) = &mut style.outline {
 		outline.color = window.outline_color;
 	}
+
 	// Its background around its cells, whatever they're highlighted with.
 	let blend = window.winblend.min(100) as u8;
 	FloatStyle { parent: window.parent, background: window.background, blend, ..style }
@@ -61,6 +63,7 @@ pub fn default_float_style(settings: &Settings) -> FloatStyle {
 /// around a fully transparent window.
 fn style(settings: &WindowSettings, filetype: &str, winblend: u32) -> FloatStyle {
 	let shows = |enabled: bool, excluded: &Filetypes| winblend < 100 && enabled && !excluded.matches(filetype);
+
 	let shadow = &settings.shadow;
 	let shadow = shows(shadow.enabled, &shadow.exclude_filetypes).then_some(Shadow {
 		blur: shadow.blur,
@@ -68,16 +71,20 @@ fn style(settings: &WindowSettings, filetype: &str, winblend: u32) -> FloatStyle
 		color: 0x000000,
 		opacity: shadow.opacity,
 	});
+
 	let outline = &settings.outline;
 	let outline = shows(outline.enabled, &outline.exclude_filetypes).then(|| OutlineStyle {
 		width: outline.width,
 		highlight: outline.highlight.clone(),
 		color: None,
 	});
+
 	let corners = &settings.rounded_corners;
 	let corners = shows(corners.enabled, &corners.exclude_filetypes).then_some(corners.radius);
+
 	let padding = &settings.padding;
 	let padding = shows(padding.enabled, &padding.exclude_filetypes).then_some(Edges::from(padding.size.sides()));
+
 	FloatStyle { shadow, outline, corners, padding, ..FloatStyle::default() }
 }
 

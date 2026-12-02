@@ -45,6 +45,7 @@ impl Easing {
 	fn bezier_parameter(x: f32, x1: f32, x2: f32) -> f32 {
 		let (x1, x2) = (x1.clamp(0.0, 1.0), x2.clamp(0.0, 1.0));
 		let (mut low, mut high) = (0.0, 1.0);
+
 		// 20 halvings: within a millionth, far below a pixel.
 		for _ in 0..20 {
 			let middle = (low + high) / 2.0;
@@ -54,6 +55,7 @@ impl Easing {
 				high = middle;
 			}
 		}
+
 		(low + high) / 2.0
 	}
 }
@@ -73,6 +75,7 @@ mod tests {
 			assert!(close(easing.progress(0.0), 0.0), "{easing:?}");
 			assert!(close(easing.progress(1.0), 1.0), "{easing:?}");
 		}
+
 		assert!(close(Easing::Linear.progress(0.25), 0.25));
 		assert!(close(Easing::EaseOut.progress(0.5), 0.875));
 		assert!(close(Easing::EaseInOut.progress(0.5), 0.5));
@@ -82,10 +85,12 @@ mod tests {
 	fn cubic_bezier_matches_known_curves() {
 		// Control points on the diagonal make a straight line.
 		assert!(close(Easing::CubicBezier(0.25, 0.25, 0.75, 0.75).progress(0.3), 0.3));
+
 		// CSS's ease-in-out, (0.42, 0, 0.58, 1), is symmetric around the middle.
 		let css = Easing::CubicBezier(0.42, 0.0, 0.58, 1.0);
 		assert!(close(css.progress(0.5), 0.5));
 		assert!(close(css.progress(0.2) + css.progress(0.8), 1.0));
+
 		// A y beyond 1 overshoots.
 		assert!(Easing::CubicBezier(0.3, 1.6, 0.6, 1.0).progress(0.6) > 1.0);
 	}

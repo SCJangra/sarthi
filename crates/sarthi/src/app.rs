@@ -126,6 +126,7 @@ impl WindowState {
 		if settings.background.blur && self.blur.method().is_none() {
 			messages.push("sarthi: background.blur: this display (X11) can't blur behind windows");
 		}
+
 		messages
 	}
 }
@@ -195,12 +196,15 @@ impl App {
 		let clipboard = Clipboard::connect(&window)
 			.inspect_err(|error| tracing::warn!("Couldn't connect to the clipboard: {error}"))
 			.ok();
+
 		let mut blur = Blur::new(window.clone());
 		blur.set(self.settings.background.blur);
 		window.set_ime_allowed(self.settings.ime.enabled);
+
 		let state = WindowState { clipboard, blur, window: window.clone(), renderer, ime_area: None };
 		state.log_display();
 		self.window = Some(state);
+
 		self.tell_unsupported();
 		self.update_float_styles();
 		self.update_text_size();
@@ -269,11 +273,14 @@ impl App {
 			self.refresh();
 			return Ok(());
 		};
+
 		if let FontSize::Points(points) = font.size {
 			guifont::checked(points)?;
 		}
+
 		let window = self.window.as_ref().map(|state| state.window.clone()).ok_or("no window yet")?;
 		let resolved = self.resolve_window_font(&window, &font)?;
+
 		self.window_fonts.insert(win, font);
 		self.editor.set_external_font(win, Some(resolved));
 		self.refresh();
@@ -463,6 +470,7 @@ impl App {
 		self.input.set_touchpad_scroll(settings.touchpad.scroll_speed);
 		self.editor.set_cursor_animation(settings.cursor_animation.clone());
 		self.editor.set_see_through(settings.background.opacity < 1.0);
+
 		if let Some(state) = &mut self.window {
 			state.renderer.set_scroll_motion(settings::scroll_motion(&settings));
 			state.renderer.set_opacity(settings.background.opacity);
@@ -471,6 +479,7 @@ impl App {
 			state.blur.set(settings.background.blur);
 			state.window.request_redraw();
 		}
+
 		self.settings = settings;
 		self.tell_unsupported();
 		self.update_float_styles();

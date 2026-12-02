@@ -88,6 +88,7 @@ impl WindowSettings {
 	/// else those sections' defaults. The filetypes each excludes are these settings'.
 	pub fn with(&self, options: &WindowOptions) -> Self {
 		let managed = options.managed.unwrap_or(false);
+
 		let outline = if managed {
 			self.outline.clone()
 		} else {
@@ -104,6 +105,7 @@ impl WindowSettings {
 		} else {
 			PaddingSettings { exclude_filetypes: self.padding.exclude_filetypes.clone(), ..Default::default() }
 		};
+
 		Self {
 			scroll_animation: self.scroll_animation.with(&options.scroll_animation),
 			shadow: self.shadow.with(&options.shadow),
@@ -128,6 +130,7 @@ impl WindowSettings {
 			};
 			curve.validate(&format!("{name}.curve"))?;
 		}
+
 		check(self.shadow.blur >= 0.0, "shadow.blur can't be negative")?;
 		check((0.0..=1.0).contains(&self.shadow.opacity), "shadow.opacity must be from 0 to 1")?;
 		check(self.outline.width > 0.0, "outline.width must be more than 0")?;

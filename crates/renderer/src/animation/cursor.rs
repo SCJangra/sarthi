@@ -91,6 +91,7 @@ pub(crate) fn cursor_rect(layer: &Layer, cursor: Cursor) -> Rect<f32> {
 	let cell = layer.cell;
 	let (left, top) = (layer.x + cursor.col * cell.width, layer.y + cursor.row * cell.height);
 	let width = cursor.width * cell.width;
+
 	// Like `cursor_quad`.
 	let thickness = |size: u32, percentage: u32| (size * percentage).div_ceil(100).clamp(1, size);
 	let rect = match cursor.shape {
@@ -125,6 +126,7 @@ fn lead(travel: [f32; 2], trail: f32) -> [f32; 4] {
 	let (least, most) = ahead
 		.iter()
 		.fold((f32::MAX, f32::MIN), |(least, most), &a| (least.min(a), most.max(a)));
+
 	// Without a way to go, e.g. when only the shape changes, every corner takes the whole time.
 	if most <= least {
 		return [1.0; 4];
@@ -164,10 +166,13 @@ mod tests {
 	fn leading_corners_move_faster() {
 		// Right: both right corners lead, both left ones trail.
 		assert_eq!(lead([10.0, 0.0], 0.5), [1.0, 0.5, 0.5, 1.0]);
+
 		// Down and right: the bottom-right corner leads, the top-left one trails, the others are in between.
 		assert_eq!(lead([10.0, 10.0], 0.5), [1.0, 0.75, 0.5, 0.75]);
+
 		// No trail: a rigid move.
 		assert_eq!(lead([-10.0, 3.0], 0.0), [1.0; 4]);
+
 		// Only the shape changes.
 		assert_eq!(lead([0.0, 0.0], 0.5), [1.0; 4]);
 	}
@@ -216,6 +221,7 @@ mod tests {
 		cursor.update(block(10.0, 0.0), moving, now);
 		let halfway = now + Duration::from_millis(50);
 		cursor.update(block(10.0, 4.0), moving, halfway);
+
 		// No jump: still halfway along the row, and only starting down.
 		let corners = cursor.corners(halfway).unwrap();
 		assert!(close(corners, [[5.0, 0.0], [6.0, 0.0], [6.0, 1.0], [5.0, 1.0]]), "{corners:?}");
@@ -237,6 +243,7 @@ mod tests {
 		let spring = Some(CursorMotion { motion: Motion::Spring { stiffness: 700.0, damping: 53.0 }, trail: 1.0 });
 		let (start, mut cursor) = (Instant::now(), CursorAnimation::default());
 		let mut last = f32::NEG_INFINITY;
+
 		for step in 0..50 {
 			let now = start + Duration::from_millis(30 * step);
 			cursor.update(block(0.0, step as f32 * 20.0), spring, now);
@@ -269,6 +276,7 @@ mod tests {
 			padding_background: (0, 0),
 			corner_radius: 0.0,
 		};
+
 		let cursor = |shape| Cursor { row: 2, col: 3, width: 1, shape, color: 0, text_color: 0, motion: None };
 		assert_eq!(cursor_rect(&layer, cursor(CursorShape::Block)), crate::Rect::new(50.0, 60.0, 10.0, 20.0));
 		let bar = |orientation, percentage| CursorShape::Bar { orientation, percentage };

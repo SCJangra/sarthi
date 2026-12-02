@@ -77,6 +77,7 @@ pub fn lua_type(schema: &Value) -> String {
 	if let Some(value) = schema.get("const") {
 		return lua_value(value);
 	}
+
 	for key in ["anyOf", "oneOf"] {
 		if let Some(choices) = schema.get(key).and_then(Value::as_array) {
 			let mut types: Vec<String> = Vec::new();
@@ -92,6 +93,7 @@ pub fn lua_type(schema: &Value) -> String {
 			return types.join("|");
 		}
 	}
+
 	let types: Vec<&str> = match schema.get("type") {
 		Some(Value::String(name)) => vec![name.as_str()],
 		Some(Value::Array(names)) => names.iter().filter_map(Value::as_str).filter(|name| *name != "null").collect(),

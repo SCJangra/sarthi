@@ -145,9 +145,11 @@ mod tests {
 		let now = Instant::now();
 		let mut value = Approach::new(Motion::Spring { stiffness: 400.0, damping: 40.0 }, now);
 		value.add(10.0, now);
+
 		let later = now + Duration::from_millis(30);
 		let (before, speed) = value.spring(0.03);
 		value.add(5.0, later);
+
 		assert!(close(value.value(later), before + 5.0));
 		assert!(close(value.speed, speed));
 		assert!(speed < 0.0);

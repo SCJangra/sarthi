@@ -61,6 +61,7 @@ impl<'de> Visitor<'de> for WindowVisitor {
 		if ext != WINDOW_EXT {
 			return Err(de::Error::custom(format!("expected a window handle, got extension type {ext}")));
 		}
+
 		rmp::decode::read_int(&mut bytes.as_slice())
 			.map(Window)
 			.map_err(de::Error::custom)

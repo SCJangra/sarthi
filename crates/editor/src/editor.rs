@@ -371,10 +371,12 @@ impl Editor {
 			let layers = self.screen.layers(&self.highlights, cursor, self.preedit.as_ref());
 			Redraw { background: self.background(), layers }
 		});
+
 		let redraw = redraw.map(|mut redraw| {
 			self.move_cursor(&mut redraw.layers);
 			redraw
 		});
+
 		self.screen.end_scrolls();
 		redraw
 	}
@@ -389,6 +391,7 @@ impl Editor {
 		let Some((id, cell, [x, y], cursor)) = found else {
 			return;
 		};
+
 		let at = [x + cursor.col * cell.width, y + cursor.row * cell.height];
 		// The caret in what an input method composes moves at once.
 		if id != PREEDIT_ID {

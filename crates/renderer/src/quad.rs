@@ -70,8 +70,10 @@ impl Quad {
 		let [left, top, width, height] = rect;
 		let [x, y] = shadow.offset;
 		let rect = [left + x - reach, top + y - reach, width + 2.0 * reach, height + 2.0 * reach];
+
 		let [r, g, b, _] = rgba(shadow.color, srgb_surface);
 		let color = [r, g, b, shadow.opacity.clamp(0.0, 1.0)];
+
 		Self { pattern: [SHADOW, shadow.blur.max(0.0), hole_radius.max(0.0), 0.0], ..Self::fill(rect, color) }
 	}
 
@@ -464,6 +466,7 @@ pub(crate) fn padding_quads(quads: &mut Vec<Quad>, layer: &Layer, srgb_surface: 
 	let (background, blend) = layer.padding_background;
 	let [r, g, b, _] = rgba(background, srgb_surface);
 	let color = [r, g, b, 1.0 - f32::from(blend.min(100)) / 100.0];
+
 	let (outer, cells) = (layer.outer_rect(), layer.rect().to_f32());
 	let padding = layer.padding.map(|padding| padding as f32);
 	let bands = [
@@ -472,6 +475,7 @@ pub(crate) fn padding_quads(quads: &mut Vec<Quad>, layer: &Layer, srgb_surface: 
 		Rect::new(outer.x, cells.y, padding.left, cells.height),
 		Rect::new(cells.right(), cells.y, padding.right, cells.height),
 	];
+
 	for band in bands.into_iter().filter(|band| band.width > 0.0 && band.height > 0.0) {
 		let clip = (layer.corner_radius > 0.0).then_some((outer.into(), [layer.corner_radius, 0.0]));
 		let (clip, clip_radius) = clip.unwrap_or(([0.0; 4], [0.0; 2]));
@@ -511,16 +515,19 @@ pub(crate) fn area_shadow(frame: &mut FrameQuads, shadow: &LayerShadow, srgb_sur
 				.iter()
 				.map(|&rect| <[f32; 4]>::from(Rect { x: rect.x + x, y: rect.y + y, ..rect })),
 		);
+
 		let left = rects.iter().map(|rect| rect.x).fold(f32::MAX, f32::min);
 		let top = rects.iter().map(|rect| rect.y).fold(f32::MAX, f32::min);
 		let right = rects.iter().map(Rect::right).fold(f32::MIN, f32::max);
 		let bottom = rects.iter().map(Rect::bottom).fold(f32::MIN, f32::max);
+
 		let mut quad =
 			Quad::shadow([left, top, right - left, bottom - top], shadow.shadow, shadow.radius, srgb_surface);
 		(quad.holes, quad.pattern[3]) = (range, 1.0);
 		frame.quads.push(quad);
 		return;
 	}
+
 	let pieces: Vec<[f32; 4]> = disjoint(&shadow.area).into_iter().map(|rect| rect.to_f32().into()).collect();
 	let range = [frame.holes.len() as u32, pieces.len() as u32];
 	frame.holes.extend(&pieces);
@@ -649,6 +656,7 @@ mod tests {
 			padding_background: (0, 0),
 			corner_radius: 0.0,
 		};
+
 		let mut quads = Vec::new();
 		cursor_quad(&mut quads, &layer, 1.0, false);
 		quads[0].rect
@@ -665,10 +673,12 @@ mod tests {
 			blend: 0,
 			decoration: Decoration::default(),
 		};
+
 		let mut cells = vec![blank; 6];
 		for cell in &mut cells[2..5] {
 			cell.decoration = decoration;
 		}
+
 		let cell = CellSize { width: 8, height: 19 };
 		let layer = Layer {
 			id: 1,
@@ -687,6 +697,7 @@ mod tests {
 			padding_background: (0, 0),
 			corner_radius: 0.0,
 		};
+
 		let lines = LineMetrics {
 			underline_top: 17.0,
 			thickness: 1.0,
@@ -695,6 +706,7 @@ mod tests {
 			strikeout_top: 10.0,
 			strikeout_thickness: 1.0,
 		};
+
 		let mut quads = Vec::new();
 		cell_decorations(&mut quads, &layer, lines, false, |_| &[]);
 		quads
@@ -734,8 +746,10 @@ mod tests {
 			padding_background: (0x202020, 20),
 			corner_radius: 0.0,
 		};
+
 		let mut quads = Vec::new();
 		padding_quads(&mut quads, &layer, false);
+
 		assert_eq!(quads.len(), 4);
 		let [r, g, b, _] = rgba(0x202020, false);
 		assert!(quads.iter().all(|quad| quad.color == [r, g, b, 0.8]), "{:?}", quads[0].color);
@@ -786,13 +800,16 @@ mod tests {
 	fn shadow_areas_are_cut_into_rectangles_that_dont_overlap() {
 		// Side by side, like a picker's windows: one rectangle.
 		assert_eq!(disjoint(&rects(&[[0, 0, 4, 2], [4, 0, 3, 2]])), rects(&[[0, 0, 7, 2]]));
+
 		// A window inside its border: the border's rectangle, by bands.
 		assert_eq!(
 			disjoint(&rects(&[[0, 0, 10, 5], [1, 1, 8, 3]])),
 			rects(&[[0, 0, 10, 1], [0, 1, 10, 3], [0, 4, 10, 1]])
 		);
+
 		// A menu with a shorter window beside it.
 		assert_eq!(disjoint(&rects(&[[0, 0, 4, 4], [4, 0, 3, 2]])), rects(&[[0, 0, 7, 2], [0, 2, 4, 2]]));
+
 		// Apart.
 		assert_eq!(disjoint(&rects(&[[0, 0, 2, 1], [5, 0, 2, 1]])), rects(&[[0, 0, 2, 1], [5, 0, 2, 1]]));
 		assert_eq!(disjoint(&[]), Vec::new());
@@ -916,8 +933,10 @@ mod tests {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		assert_eq!(pixel(&pixels, 48, 16), [0, 255, 0, 255], "center");
 		assert_eq!(pixel(&pixels, 32, 0), BLACK, "outside the rounded corner");
+
 		// Pixel (35, 3) has its center about 12.02 px from the corner circle's center, so about half covered.
 		let [r, g, b, _] = pixel(&pixels, 35, 3);
 		assert!((r, b) == (0, 0) && (100..156).contains(&g), "edge pixel: {g}");
@@ -931,6 +950,7 @@ mod tests {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let row = |y| (0..12).map(|x| pixel(&pixels, x, y)[0] > 128).collect::<Vec<_>>();
 		let (on, off) = (true, false);
 		assert_eq!(row(0), [on, off, on, off, on, off, on, off, on, off, on, off]);
@@ -944,6 +964,7 @@ mod tests {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		let drawn_rows = |x| (0..8).filter(|&y| pixel(&pixels, x, y)[0] > 64).collect::<Vec<_>>();
 		// Through the middle at the start, lowest on screen at a quarter period, highest at three quarters.
 		assert!(drawn_rows(0).iter().all(|&y| (3..=5).contains(&y)), "x = 0: {:?}", drawn_rows(0));
@@ -959,10 +980,12 @@ mod tests {
 			border_width: 4.0,
 			..Quad::fill([0.0, 32.0, 32.0, 32.0], [0.0, 0.0, 1.0, 1.0])
 		};
+
 		let Some(pixels) = draw(&[quad]) else {
 			eprintln!("skipped: no GPU adapter");
 			return;
 		};
+
 		assert_eq!(pixel(&pixels, 1, 33), [255, 255, 255, 255], "border");
 		assert_eq!(pixel(&pixels, 3, 48), [255, 255, 255, 255], "border, inner edge");
 		assert_eq!(pixel(&pixels, 4, 48), [0, 0, 255, 255], "fill, next to the border");

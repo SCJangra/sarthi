@@ -240,6 +240,7 @@ impl TextPipeline {
 	) -> Result<Vec<GlyphInstance>, Full> {
 		let mut instances = Vec::new();
 		self.ranges.clear();
+
 		for piece in pieces {
 			let start = instances.len() as u32;
 			let layer = &piece.layer;
@@ -253,9 +254,11 @@ impl TextPipeline {
 					};
 					let Some(entry) = entry else { continue };
 					let Some(cell) = row.cells.get(glyph.col as usize) else { continue };
+
 					let x = (left + glyph.x).round() + entry.left as f32;
 					let y = (row_top + glyph.y).round() - entry.top as f32;
 					let (width, height) = (entry.width as f32, entry.height as f32);
+
 					instances.push(GlyphInstance {
 						rect: [x, y, width, height],
 						uv: [entry.x as f32, entry.y as f32, width, height],

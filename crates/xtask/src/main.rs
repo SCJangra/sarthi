@@ -68,12 +68,14 @@ fn render(root: &Path, markdown: &str) -> String {
 		.stdout(Stdio::piped())
 		.spawn()
 		.expect("running pandoc (in the dev shell)");
+
 	pandoc
 		.stdin
 		.take()
 		.expect("pandoc's input")
 		.write_all(markdown.as_bytes())
 		.expect("writing to pandoc");
+
 	let output = pandoc.wait_with_output().expect("waiting for pandoc");
 	assert!(output.status.success(), "pandoc failed");
 	String::from_utf8(output.stdout).expect("pandoc writes UTF-8")

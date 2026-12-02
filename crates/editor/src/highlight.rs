@@ -243,6 +243,7 @@ pub(crate) mod tests {
 			italic: true,
 			..attrs()
 		};
+
 		state.set_attrs(vec![define(5, highlight)]);
 		let expected = CellStyle { special: 0x778899, bold: true, italic: true, ..plain(0x112233, 0x445566) };
 		assert_eq!(state.resolve(HlId(5)), expected);
@@ -262,6 +263,7 @@ pub(crate) mod tests {
 			define(1, HlAttrs { blend: Some(30), ..attrs() }),
 			define(2, HlAttrs { blend: Some(250), ..attrs() }),
 		]);
+
 		assert_eq!((state.resolve(HlId(0)).blend, state.resolve(HlId(1)).blend), (0, 30));
 		// At most all of it.
 		assert_eq!(state.resolve(HlId(2)).blend, 100);
@@ -275,6 +277,7 @@ pub(crate) mod tests {
 			define(1, HlAttrs { reverse: true, ..attrs() }),
 			define(2, HlAttrs { foreground: Some(0x112233), reverse: true, ..attrs() }),
 		]);
+
 		assert_eq!(state.resolve(HlId(1)), plain(BG, FG));
 		assert_eq!(state.resolve(HlId(2)), plain(BG, 0x112233));
 	}
@@ -305,6 +308,7 @@ pub(crate) mod tests {
 			cterm_attr: HlAttrs { foreground: Some(9), bold: true, ..attrs() },
 			info: vec![],
 		};
+
 		state.set_attrs(vec![event]);
 		assert_eq!(state.resolve(HlId(5)), plain(0x112233, BG));
 	}

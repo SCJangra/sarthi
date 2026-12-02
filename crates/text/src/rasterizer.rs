@@ -57,8 +57,10 @@ impl Rasterizer {
 			.hint(true)
 			.variations([(LoadedFace::WGHT, f32::from(weight))])
 			.build();
+
 		let sources = [Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline];
 		let image = Render::new(&sources).format(Format::Alpha).render(&mut scaler, glyph)?;
+
 		let placement = image.placement;
 		if placement.width == 0 || placement.height == 0 {
 			return None;

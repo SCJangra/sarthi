@@ -50,11 +50,13 @@ impl Session {
 			.num_threads(4)
 			.thread_name(|index| format!("sarthi-api-{index}"))
 			.build()?;
+
 		let nvim = Self::launch(nvim, args, env.as_deref()).map(|(nvim, messages)| {
 			let ctx = api::Ctx::new(nvim.handle(), proxy.clone());
 			thread::spawn(move || Self::forward(&messages, &proxy, &ctx, &pool));
 			nvim
 		});
+
 		if let Err(error) = &nvim {
 			eprintln!("sarthi: {error}");
 		}
@@ -98,10 +100,12 @@ impl Session {
 		if size == self.ui_size {
 			return Ok(());
 		}
+
 		match &self.nvim {
 			Ok(nvim) => nvim.ui_try_resize(UiTryResizeParams { width: size.width, height: size.height })?,
 			Err(error) => error.show(editor, size.width, size.height),
 		}
+
 		self.ui_size = size;
 		Ok(())
 	}
@@ -203,6 +207,7 @@ impl Session {
 		if io::stdin().is_terminal() {
 			return None;
 		}
+
 		let shell = std::env::var_os("SHELL")?;
 		let mut child = Command::new(&shell)
 			.args(["-l", "-c", "env -0"])
@@ -211,6 +216,7 @@ impl Session {
 			.stderr(Stdio::null())
 			.spawn()
 			.ok()?;
+
 		let mut stdout = child.stdout.take()?;
 		let (sender, receiver) = mpsc::channel();
 		thread::spawn(move || {
@@ -218,11 +224,13 @@ impl Session {
 			let _ = stdout.read_to_end(&mut output);
 			let _ = sender.send(output);
 		});
+
 		let output = receiver.recv_timeout(Self::SHELL_TIMEOUT);
 		if output.is_err() {
 			tracing::warn!("{} took too long to give its environment; Neovim gets sarthi's", shell.display());
 			let _ = child.kill();
 		}
+
 		let _ = child.wait();
 		let env = Self::environment(&output.ok()?);
 		env.iter().any(|(name, _)| name == "PATH").then_some(env)
@@ -286,6 +294,7 @@ mod tests {
 	fn not_found() {
 		let missing = OsString::from("/nonexistent/nvim");
 		let error = Session::launch(&missing, &[], None).err().unwrap();
+
 		assert_eq!(error, StartError::NotFound { nvim: missing });
 		assert!(
 			error
@@ -309,6 +318,7 @@ mod tests {
 			.iter()
 			.map(|(name, value)| (name.to_str().unwrap(), value.to_str().unwrap()))
 			.collect();
+
 		// The greeting before the first variable isn't part of it.
 		assert_eq!(env, [("PATH", "/a:/b"), ("HOME", "/home/me"), ("EMPTY", ""), ("LINES", "one\ntwo")]);
 	}

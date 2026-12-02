@@ -147,6 +147,7 @@ mod tests {
 			.iter()
 			.find(|glyph| matches!(glyph.key, GlyphKey::Builtin { .. }))
 			.unwrap();
+
 		assert_eq!((builtin.col, builtin.x, builtin.y), (1, 8.0, 0.0));
 		assert!(matches!(builtin.key, GlyphKey::Builtin { c: '─', width: 8, height: 19, .. }));
 	}

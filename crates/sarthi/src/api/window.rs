@@ -92,16 +92,19 @@ pub(super) fn set_config(ctx: &Ctx, win: Window, config: Value) -> Result<(), St
 /// A window's config like `nvim_win_get_config()`, with its `sarthi` table: its `w:sarthi`, and what else was given.
 pub(super) fn get_config(ctx: &Ctx, win: Window) -> Result<Value, String> {
 	let win = or_current(ctx, win)?;
+
 	let mut config = LuaTable::or_empty(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
 	let mut sarthi = LuaTable::or_empty(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?);
 	// It's not something to give back, since the API sets it.
 	sarthi.remove("managed");
+
 	let given = ctx.given().get(&win).cloned().unwrap_or_default();
 	for (key, value) in [("place", given.place), ("font", given.font)] {
 		if let Some(value) = value {
 			sarthi.insert(key, value);
 		}
 	}
+
 	if !sarthi.is_empty() {
 		config.insert("sarthi", sarthi.into_value());
 	}
@@ -181,6 +184,7 @@ fn check(ctx: &Ctx, sarthi: Option<&Value>, options: LuaTable, external: bool) -
 fn resolve(ctx: &Ctx, place: Option<&Value>) -> Result<Option<WindowPlace>, String> {
 	let Some(place) = place.filter(|place| !place.is_nil()) else { return Ok(None) };
 	let mut place: WindowPlace = decode(place.clone()).map_err(|mistake| format!("`sarthi.place`: {mistake}"))?;
+
 	match place.relative {
 		Some(PlaceRelative::Win) if place.win.is_none_or(|win| win.0 == 0) => {
 			place.win = Some(ctx.nvim.current_win().map_err(Ctx::neovim_error)?);
@@ -198,6 +202,7 @@ fn resolve(ctx: &Ctx, place: Option<&Value>) -> Result<Option<WindowPlace>, Stri
 		},
 		_ => (),
 	}
+
 	Ok(Some(place))
 }
 

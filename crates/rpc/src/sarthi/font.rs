@@ -92,8 +92,10 @@ mod tests {
 				.contains("unknown field `famly`")
 		);
 		assert!(decode(vec![("family", Value::from(3))]).is_err());
+
 		let error = decode(vec![("family", Value::from("A"))]).unwrap_err();
 		assert!(error.contains("a list of font families"), "{error}");
+
 		let error = decode(vec![("size", Value::from("big"))]).unwrap_err();
 		assert!(error.contains("a size in points"), "{error}");
 	}

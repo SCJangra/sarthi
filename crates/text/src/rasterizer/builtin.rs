@@ -188,6 +188,7 @@ impl Band {
 		let thickness = canvas.thickness(a).max(canvas.thickness(b)).max(canvas.light);
 		let start = Canvas::centered(size, thickness);
 		let first = Canvas::centered(size, 3 * canvas.light);
+
 		Self {
 			start,
 			end: start + thickness,
@@ -364,6 +365,7 @@ impl Canvas {
 		let (length, across) = if horizontal { (self.width, self.height) } else { (self.height, self.width) };
 		let offset = Self::centered(across, thickness);
 		let dash = (length / (2 * count)).max(1);
+
 		for i in 0..count {
 			let (start, end) = (length * i / count, length * (i + 1) / count);
 			let from = start + (end - start).saturating_sub(dash) / 2;
@@ -406,6 +408,7 @@ impl Canvas {
 		let (width, height) = (self.width as f32, self.height as f32);
 		// Past the corners, so the ends are cut by the cell edges and meet the next cell's line.
 		let (dx, dy) = (width / height, 1.0);
+
 		let mut path = Vec::new();
 		if rising {
 			path.move_to([width + dx, -dy]).line_to([-dx, height + dy]);
@@ -413,6 +416,7 @@ impl Canvas {
 		if falling {
 			path.move_to([-dx, -dy]).line_to([width + dx, height + dy]);
 		}
+
 		self.stroke(&path, self.light as f32);
 	}
 
@@ -595,8 +599,10 @@ mod tests {
 		// ╧: the single line comes down to the upper double line and stops there.
 		let tee = draw('╧');
 		assert!(tee[8][3] && !tee[9][3]);
+
 		// ╪: the single line runs straight through both double lines.
 		assert!((0..H as usize).all(|y| draw('╪')[y][3]));
+
 		// ╓: the single line reaches across both double lines, which hang from it.
 		let corner = draw('╓');
 		assert!((2..W as usize).all(|x| corner[9][x]) && !corner[9][1]);
@@ -638,15 +644,19 @@ mod tests {
 	#[test]
 	fn blocks_fill_exact_fractions() {
 		assert!(draw('█').iter().all(|row| row.iter().all(|&on| on)));
+
 		// Lower half: rows 9.5 rounded to 10 of 19.
 		assert_eq!(full_rows(&draw('▄')), (9..19).collect::<Vec<_>>());
 		assert_eq!(full_rows(&draw('▀')), (0..10).collect::<Vec<_>>());
+
 		// Lower one eighth (2 px) and left one eighth (1 px).
 		assert_eq!(full_rows(&draw('▁')), [17, 18]);
 		assert_eq!(full_columns(&draw('▏')), [0]);
+
 		// The halves of ▌ and ▐ add up to the cell without overlapping.
 		assert_eq!(full_columns(&draw('▌')), [0, 1, 2, 3]);
 		assert_eq!(full_columns(&draw('▐')), [4, 5, 6, 7]);
+
 		assert_eq!((alpha('░', 0, 0), alpha('▒', 0, 0), alpha('▓', 0, 0)), (64, 128, 191));
 	}
 

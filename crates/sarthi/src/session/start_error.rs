@@ -152,6 +152,7 @@ impl StartError {
 	fn wrap(text: &str, width: usize) -> Vec<String> {
 		let mut lines = Vec::new();
 		let mut line = String::new();
+
 		for word in text.split_whitespace() {
 			if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
 				lines.push(std::mem::take(&mut line));
@@ -161,6 +162,7 @@ impl StartError {
 			}
 			line.push_str(word);
 		}
+
 		if !line.is_empty() {
 			lines.push(line);
 		}
@@ -200,6 +202,7 @@ mod tests {
 		let error = StartError::NotFound { nvim: "nvim".into() };
 		error.show(&mut editor, 80, 24);
 		let redraw = editor.refresh().expect("drawn");
+
 		// The screen, and the error's window over it.
 		assert_eq!(redraw.layers.len(), 2);
 		let screen = &redraw.layers[0];

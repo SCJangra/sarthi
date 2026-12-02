@@ -215,6 +215,7 @@ mod tests {
 			.outline;
 		assert_eq!((settings.enabled, settings.width, settings.highlight.as_str()), (true, 1.0, "Comment"));
 		assert!(!Settings::default().window.outline.enabled);
+
 		let error = outline(vec![("width", Value::from(0))]).unwrap_err();
 		assert_eq!(error, "window.outline.width must be more than 0");
 	}
@@ -267,8 +268,10 @@ mod tests {
 		});
 		settings.window.scroll_animation.overrides =
 			vec![super::ScrollOverride { lines: super::Span::exactly(1), curve: Some(Animation::None) }];
+
 		let encoded = rmp_serde::to_vec_named(&settings).unwrap();
 		assert_eq!(rmp_serde::from_slice::<Settings>(&encoded).unwrap(), settings);
+
 		let encoded = rmp_serde::to_vec_named(&Settings::default()).unwrap();
 		assert_eq!(rmp_serde::from_slice::<Settings>(&encoded).unwrap(), Settings::default());
 	}
@@ -374,6 +377,7 @@ mod tests {
 			.background;
 		assert_eq!((settings.opacity, settings.blur), (0.85, true));
 		assert_eq!(Settings::default().background.opacity, 1.0);
+
 		let error = background(vec![("opacity", Value::from(1.5))]).unwrap_err();
 		assert_eq!(error, "background.opacity must be from 0 to 1");
 	}
@@ -386,6 +390,7 @@ mod tests {
 			.cursor_animation;
 		assert_eq!((settings.trail, settings.enabled), (0.2, false));
 		assert!(Settings::default().cursor_animation.enabled);
+
 		let error = cursor(vec![("trail", Value::from(2))]).unwrap_err();
 		assert_eq!(error, "cursor_animation.trail must be from 0 to 1");
 	}
@@ -496,6 +501,7 @@ mod tests {
 				.with(&ScrollAnimationOptions { curve, overrides, ..Default::default() })
 				.overrides
 		};
+
 		assert_eq!(overrides(None, None), vec![far.clone()]);
 		assert_eq!(overrides(Some(spring), None), vec![far.clone()]);
 		assert_eq!(overrides(None, Some(vec![])), vec![]);

@@ -22,9 +22,11 @@ pub fn init() -> String {
 	out.push_str("local rpc = require('sarthi.rpc')\n\nlocal sarthi = {}\n\n");
 	out.push_str("-- Neovim's window functions that take a window config, with a `sarthi` table in it.\n");
 	out.push_str("sarthi.api = require('sarthi.api')\n");
+
 	for function in api_functions(&api).iter().filter(|function| !function.lua.starts_with("api.")) {
 		wrapper(&mut out, "sarthi", &function.lua, function);
 	}
+
 	out.push_str("\nreturn sarthi\n");
 	out
 }
@@ -34,9 +36,11 @@ pub fn api() -> String {
 	let api = Schema::of::<Request>();
 	let mut out = String::from(GENERATED);
 	out.push_str("local rpc = require('sarthi.rpc')\n\nlocal api = {}\n");
+
 	for function in api_functions(&api).iter().filter(|function| function.lua.starts_with("api.")) {
 		wrapper(&mut out, "api", function.lua.trim_start_matches("api."), function);
 	}
+
 	out.push_str("\nreturn api\n");
 	out
 }
@@ -52,6 +56,7 @@ fn wrapper(out: &mut String, table: &str, name: &str, function: &Function) {
 	if let Some(returns) = &function.returns {
 		let _ = writeln!(out, "---@return {returns}");
 	}
+
 	let params: Vec<&str> = function.params.iter().map(|param| param.name.as_str()).collect();
 	let args = params.iter().map(|param| format!(", {param}")).collect::<String>();
 	let _ = writeln!(out, "function {table}.{name}({})", params.join(", "));
@@ -66,8 +71,10 @@ pub fn meta() -> String {
 	let config = Schema::of::<WindowConfig>();
 	let mut out = String::from("---@meta\n");
 	out.push_str(GENERATED);
+
 	class(&mut out, "Settings", &settings.root);
 	class(&mut out, "WindowConfig", &config.root);
+
 	let mut written = vec![String::from("Settings"), String::from("WindowConfig")];
 	for (name, def) in settings.defs().chain(config.defs()) {
 		if written.contains(name) || matches!(name.as_str(), "Window" | "Buffer") {
@@ -84,6 +91,7 @@ pub fn meta() -> String {
 			let _ = writeln!(out, "---@alias sarthi.{name} {}", schema::lua_type(def));
 		}
 	}
+
 	out
 }
 
@@ -105,10 +113,12 @@ fn animation(out: &mut String, schema: &Value) {
 		.filter_map(|curve| curve.pointer("/properties/type/const").map(schema::lua_value))
 		.map(|name| name.replace('"', "'"))
 		.collect();
+
 	out.push('\n');
 	comment(out, "---", &schema::doc(schema));
 	out.push_str("---@class sarthi.Animation\n");
 	let _ = writeln!(out, "---@field type {} Which curve", names.join("|"));
+
 	let mut keys: Vec<&str> = Vec::new();
 	for curve in &curves {
 		for (key, field) in schema::properties(curve) {
@@ -154,6 +164,7 @@ fn comment(out: &mut String, prefix: &str, text: &str) {
 fn plain_links(text: &str) -> String {
 	let mut out = String::new();
 	let mut rest = text;
+
 	while let Some(start) = rest.find("](#") {
 		let Some(open) = rest[..start].rfind('[') else { break };
 		let Some(end) = rest[start..].find(')') else { break };
@@ -161,6 +172,7 @@ fn plain_links(text: &str) -> String {
 		out.push_str(&rest[open + 1..start]);
 		rest = &rest[start + end + 1..];
 	}
+
 	out.push_str(rest);
 	out
 }

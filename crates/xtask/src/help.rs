@@ -84,6 +84,7 @@ fn settings_section(out: &mut String, settings: &Schema, options: &Schema, path:
 /// A key of a table: its name and tag, its Lua type, its default if it has one, and `note`, then its doc.
 fn key_entry(out: &mut String, name: &str, tag: &str, schema: &Value, default: Option<String>, note: &str) {
 	let _ = writeln!(out, "#### {name} {{#{tag}}}\n");
+
 	let mut line = format!("`{}`", schema::lua_type(schema));
 	if let Some(default) = default {
 		let _ = write!(line, ", default `{default}`");
@@ -91,6 +92,7 @@ fn key_entry(out: &mut String, name: &str, tag: &str, schema: &Value, default: O
 	if !note.is_empty() {
 		let _ = write!(line, " · {note}");
 	}
+
 	let _ = writeln!(out, "{line}\n\n{}\n", schema::doc(schema));
 }
 

@@ -167,6 +167,7 @@ mod tests {
 		assert_eq!(at(Anchor::NorthEast), [40, 100]);
 		assert_eq!(at(Anchor::SouthWest), [60, 60]);
 		assert_eq!(at(Anchor::SouthEast), [40, 60]);
+
 		// Fractional cells: whole ones, like Neovim, which drops the fraction.
 		assert_eq!(placed(relative(Relative::Editor, Anchor::NorthWest, 1.5, 2.75), [20, 40]), [20, 20]);
 	}
@@ -190,6 +191,7 @@ mod tests {
 			fixed: false,
 		};
 		assert_eq!(placed(offset, [20, 40]), [2 * 10 + 6, 20 + 10]);
+
 		// Still kept on the screen.
 		let far = Place::Relative {
 			relative: Relative::Editor,

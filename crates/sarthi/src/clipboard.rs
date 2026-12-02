@@ -26,9 +26,11 @@ impl Clipboard {
 			Register::Primary => self.clipboard.write_primary(text.clone()),
 			Register::Clipboard => None,
 		};
+
 		written
 			.unwrap_or_else(|| self.clipboard.write(text))
 			.map_err(|err| err.to_string())?;
+
 		self.copies.copied(register, copied, Instant::now());
 		Ok(())
 	}
