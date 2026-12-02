@@ -4,18 +4,20 @@
 //! (marked `managed`, so the settings' outline, corners and padding apply to it too), and for external windows its
 //! place and fonts, which Sarthi keeps itself. Neovim's own config goes to Neovim as given.
 //!
-//! The tables are Lua's, as Neovim sends them, so they're handled as msgpack values: a window's `w:sarthi` is merged
-//! key by key with what's given, as plugins set it too.
+//! The tables are Lua's, as Neovim sends them, so they're handled as msgpack values ([`LuaTable`]), not typed structs.
+//! A window's `w:sarthi` is merged key by key with what's given, as plugins set it too, and Neovim's own config keeps
+//! keys sarthi doesn't know.
 
+mod lua_table;
+
+use lua_table::LuaTable;
 use rmpv::Value;
 use rpc::neovim::{Buffer, Window};
 use rpc::sarthi::{Font, PlaceRelative, WindowOptions, WindowPlace};
 
 use super::Ctx;
+use crate::utils::lua::{decode, lua_type, truthy};
 use crate::utils::place;
-
-/// A Lua table, as msgpack carries it: its keys and values.
-type Table = Vec<(Value, Value)>;
 
 /// The sections of the settings a window can have its own values of, kept in `w:sarthi`.
 const OPTIONS: [&str; 5] = ["shadow", "outline", "rounded_corners", "padding", "scroll_animation"];
@@ -41,14 +43,15 @@ pub(super) struct Given {
 /// nothing but fail.
 pub(super) fn open(ctx: &Ctx, buf: Buffer, enter: bool, config: Value) -> Result<Window, String> {
 	let (neovim, sarthi) = split(config)?;
-	let external = get(&neovim, "external").is_some_and(truthy);
+	let external = neovim.get("external").is_some_and(truthy);
 	let sarthi = sarthi.unwrap_or_else(|| Value::Map(Vec::new()));
-	let options = check(ctx, Some(&sarthi), Vec::new(), external)?;
-	let given = Given { place: field(&sarthi, "place"), font: field(&sarthi, "font") };
+	let options = check(ctx, Some(&sarthi), LuaTable::default(), external)?;
+	let table = LuaTable::or_empty(sarthi);
+	let given = Given { place: table.field("place"), font: table.field("font") };
 	// What it's placed relative to, before entering it makes it the current window.
 	let place = resolve(ctx, given.place.as_ref())?;
 
-	let win = ctx.nvim.open_win(buf, enter, Value::Map(neovim)).map_err(Ctx::neovim_error)?;
+	let win = ctx.nvim.open_win(buf, enter, neovim.into_value()).map_err(Ctx::neovim_error)?;
 	if let Err(mistake) = apply(ctx, win, given, place, options) {
 		ctx.nvim.win_close(win, true).ok();
 		return Err(mistake);
@@ -62,21 +65,21 @@ pub(super) fn set_config(ctx: &Ctx, win: Window, config: Value) -> Result<(), St
 	let win = or_current(ctx, win)?;
 	let (neovim, sarthi) = split(config)?;
 	// External after this call: as given, or a float if given `relative`, or as it is.
-	let external = match (get(&neovim, "external"), get(&neovim, "relative")) {
+	let external = match (neovim.get("external"), neovim.get("relative")) {
 		(Some(external), _) => truthy(external),
 		(None, None) => is_external(ctx, win)?,
 		(None, Some(relative)) => relative.as_str() == Some("") && is_external(ctx, win)?,
 	};
-	let options =
-		check(ctx, sarthi.as_ref(), map(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?), external)?;
+	let options = LuaTable::or_empty(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?);
+	let options = check(ctx, sarthi.as_ref(), options, external)?;
 	if !neovim.is_empty() {
-		ctx.nvim.win_set_config(win, Value::Map(neovim)).map_err(Ctx::neovim_error)?;
+		ctx.nvim.win_set_config(win, neovim.into_value()).map_err(Ctx::neovim_error)?;
 	}
 
 	let mut given = ctx.given().get(&win).cloned().unwrap_or_default();
-	if let Some(sarthi) = &sarthi {
-		given.place = field(sarthi, "place").or(given.place);
-		given.font = field(sarthi, "font").or(given.font);
+	if let Some(sarthi) = sarthi.and_then(LuaTable::of) {
+		given.place = sarthi.field("place").or(given.place);
+		given.font = sarthi.field("font").or(given.font);
 	}
 	// No longer external: its place and fonts no longer apply.
 	if !external {
@@ -89,20 +92,20 @@ pub(super) fn set_config(ctx: &Ctx, win: Window, config: Value) -> Result<(), St
 /// A window's config like `nvim_win_get_config()`, with its `sarthi` table: its `w:sarthi`, and what else was given.
 pub(super) fn get_config(ctx: &Ctx, win: Window) -> Result<Value, String> {
 	let win = or_current(ctx, win)?;
-	let mut config = map(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
-	let mut sarthi = map(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?);
-	// Not something to give back: the API sets it.
-	sarthi.retain(|(key, _)| key.as_str() != Some("managed"));
+	let mut config = LuaTable::or_empty(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
+	let mut sarthi = LuaTable::or_empty(ctx.nvim.win_get_var(win, "sarthi").map_err(Ctx::neovim_error)?);
+	// It's not something to give back, since the API sets it.
+	sarthi.remove("managed");
 	let given = ctx.given().get(&win).cloned().unwrap_or_default();
 	for (key, value) in [("place", given.place), ("font", given.font)] {
 		if let Some(value) = value {
-			insert(&mut sarthi, key, value);
+			sarthi.insert(key, value);
 		}
 	}
 	if !sarthi.is_empty() {
-		insert(&mut config, "sarthi", Value::Map(sarthi));
+		config.insert("sarthi", sarthi.into_value());
 	}
-	Ok(Value::Map(config))
+	Ok(config.into_value())
 }
 
 /// Gives `win` its `w:sarthi`, `options`, and the place and fonts `given`, the place resolved to `place`; or what's
@@ -133,13 +136,12 @@ fn apply(ctx: &Ctx, win: Window, given: Given, place: Option<WindowPlace>, optio
 
 /// The `w:sarthi` of a window that is `external` or not: `options`, its `w:sarthi` until now, with what `sarthi` gives
 /// merged in, key by key, and marked `managed`; or what's wrong with either. Unchanged without a `sarthi` table.
-fn check(ctx: &Ctx, sarthi: Option<&Value>, options: Table, external: bool) -> Result<Value, String> {
-	let Some(sarthi) = sarthi else { return Ok(Value::Map(options)) };
-	let Some(sarthi) = as_map(sarthi) else {
+fn check(ctx: &Ctx, sarthi: Option<&Value>, options: LuaTable, external: bool) -> Result<Value, String> {
+	let Some(sarthi) = sarthi else { return Ok(options.into_value()) };
+	let Some(sarthi) = LuaTable::of(sarthi.clone()) else {
 		return Err(format!("`sarthi` takes a table, not a {}", lua_type(sarthi)));
 	};
-	for (key, value) in sarthi {
-		let key = key.as_str().unwrap_or_default();
+	for (key, value) in sarthi.iter() {
 		if !OPTIONS.contains(&key) && !EXTERNAL_ONLY.iter().any(|(only, _)| *only == key) {
 			return Err(format!("`sarthi` has no `{key}`"));
 		}
@@ -149,25 +151,25 @@ fn check(ctx: &Ctx, sarthi: Option<&Value>, options: Table, external: bool) -> R
 		{
 			return Err(format!("`sarthi.{key}` needs `external = true`: {why}"));
 		}
-		if as_map(value).is_none() {
+		if LuaTable::of(value.clone()).is_none() {
 			return Err(format!("`sarthi.{key}` takes a table, not a {}", lua_type(value)));
 		}
 	}
 
 	let mut merged = options;
-	insert(&mut merged, "managed", Value::Boolean(true));
+	merged.insert("managed", Value::Boolean(true));
 	for section in OPTIONS {
-		if let Some(given) = get(sarthi, section).and_then(as_map) {
-			let mut values = get(&merged, section).and_then(as_map).cloned().unwrap_or_default();
-			for (key, value) in given {
-				insert(&mut values, key.as_str().unwrap_or_default(), value.clone());
+		if let Some(given) = sarthi.table(section) {
+			let mut values = merged.table(section).unwrap_or_default();
+			for (key, value) in given.iter() {
+				values.insert(key, value.clone());
 			}
-			insert(&mut merged, section, Value::Map(values));
+			merged.insert(section, values.into_value());
 		}
 	}
 
 	// Sarthi decodes and checks the options, against the settings they go over.
-	let merged = Value::Map(merged);
+	let merged = merged.into_value();
 	let options: WindowOptions = decode(merged.clone()).map_err(|mistake| format!("`sarthi`: {mistake}"))?;
 	ctx.on_main(move |app| app.settings.window.with(&options).validate())?
 		.map_err(|mistake| format!("`sarthi`: {mistake}"))?;
@@ -206,95 +208,15 @@ fn or_current(ctx: &Ctx, win: Window) -> Result<Window, String> {
 
 /// Whether `win` is an external window now.
 fn is_external(ctx: &Ctx, win: Window) -> Result<bool, String> {
-	let config = map(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
-	Ok(get(&config, "external").is_some_and(truthy))
+	let config = LuaTable::or_empty(ctx.nvim.win_get_config(win).map_err(Ctx::neovim_error)?);
+	Ok(config.get("external").is_some_and(truthy))
 }
 
 /// `config` without its `sarthi` table, for Neovim, and the table.
-fn split(config: Value) -> Result<(Table, Option<Value>), String> {
-	let Some(mut config) = into_map(config.clone()) else {
+fn split(config: Value) -> Result<(LuaTable, Option<Value>), String> {
+	let Some(mut neovim) = LuaTable::of(config.clone()) else {
 		return Err(format!("the config takes a table, not a {}", lua_type(&config)));
 	};
-	let sarthi = config
-		.iter()
-		.position(|(key, _)| key.as_str() == Some("sarthi"))
-		.map(|index| config.remove(index).1);
-	Ok((config, sarthi.filter(|sarthi| !sarthi.is_nil())))
-}
-
-/// A field of table `value`, unless it's left out or nil.
-fn field(value: &Value, key: &str) -> Option<Value> {
-	as_map(value)
-		.and_then(|map| get(map, key))
-		.filter(|value| !value.is_nil())
-		.cloned()
-}
-
-/// `value` decoded as `T`, or serde's message for why it isn't one. Through msgpack, like the requests: unlike
-/// decoding from a value, it reads enums from their names, e.g. `relative = 'editor'`.
-fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
-	let mut bytes = Vec::new();
-	rmpv::encode::write_value(&mut bytes, &value).map_err(|error| error.to_string())?;
-	rmp_serde::from_slice(&bytes).map_err(|error| match error {
-		rmp_serde::decode::Error::Syntax(message) => message,
-		// Decoded again, through a value, for serde's message, e.g. "invalid type: string, expected f32", rather than
-		// rmp_serde's about msgpack markers, like the reader does for requests.
-		error => match rmpv::ext::from_value::<T>(value) {
-			Err(rmpv::ext::Error::Syntax(message)) => message,
-			Ok(_) => error.to_string(),
-		},
-	})
-}
-
-/// Lua's tables arrive as maps, and empty ones as empty arrays.
-fn as_map(value: &Value) -> Option<&Table> {
-	static EMPTY: Table = Vec::new();
-	match value {
-		Value::Map(map) => Some(map),
-		Value::Array(array) if array.is_empty() => Some(&EMPTY),
-		_ => None,
-	}
-}
-
-/// Like [`as_map`], owned.
-fn into_map(value: Value) -> Option<Table> {
-	match value {
-		Value::Map(map) => Some(map),
-		Value::Array(array) if array.is_empty() => Some(Vec::new()),
-		_ => None,
-	}
-}
-
-/// A table that Neovim returned, or an empty one for nil (e.g. a window without `w:sarthi`).
-fn map(value: Value) -> Table {
-	into_map(value).unwrap_or_default()
-}
-
-fn get<'a>(map: &'a [(Value, Value)], key: &str) -> Option<&'a Value> {
-	map.iter().find(|(name, _)| name.as_str() == Some(key)).map(|(_, value)| value)
-}
-
-/// Sets `key` of `map` to `value`, in place of its value if it has one.
-fn insert(map: &mut Table, key: &str, value: Value) {
-	match map.iter_mut().find(|(name, _)| name.as_str() == Some(key)) {
-		Some((_, old)) => *old = value,
-		None => map.push((Value::from(key), value)),
-	}
-}
-
-/// Whether Lua takes `value` as true: anything but `false` and nil.
-fn truthy(value: &Value) -> bool {
-	!matches!(value, Value::Boolean(false) | Value::Nil)
-}
-
-/// The Lua type of `value`, for messages.
-fn lua_type(value: &Value) -> &'static str {
-	match value {
-		Value::Nil => "nil",
-		Value::Boolean(_) => "boolean",
-		Value::Integer(_) | Value::F32(_) | Value::F64(_) => "number",
-		Value::String(_) | Value::Binary(_) => "string",
-		Value::Array(_) | Value::Map(_) => "table",
-		Value::Ext(..) => "userdata",
-	}
+	let sarthi = neovim.remove("sarthi");
+	Ok((neovim, sarthi.filter(|sarthi| !sarthi.is_nil())))
 }
