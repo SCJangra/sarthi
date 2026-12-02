@@ -1,22 +1,4 @@
-//! sarthi's own API, between sarthi and its Lua: the requests and notifications the Lua sends, and the Lua itself
-//!
-//! What the help file (`:help sarthi`) says about Sarthi first:
-//!
-#![doc = include_str!("doc/intro.md")]
-
-mod clipboard;
-mod font;
-mod notifications;
-mod place;
-mod requests;
-mod settings;
-
-pub use clipboard::*;
-pub use font::*;
-pub use notifications::*;
-pub use place::*;
-pub use requests::*;
-pub use settings::*;
+//! sarthi's Lua, embedded, and the files it writes.
 
 /// What sarthi runs before the user's config (`runtime/startup.lua`), with its channel, [`MODULES`] and [`FILES`] as
 /// the arguments.
