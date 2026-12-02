@@ -4,7 +4,8 @@ use renderer::{Edges, Rect};
 use rpc::neovim::{Grid, Window};
 use text::CellSize;
 
-use crate::{Editor, Placement};
+use crate::Editor;
+use crate::editor::Placement;
 
 /// Where an external window goes. Rows and columns are in cells of the screen (grid 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -140,7 +141,7 @@ impl Editor {
 		let (grid, cell) = (&self.grids[&id], self.cell_of(id));
 		let size = [grid.width * cell.width, grid.height * cell.height];
 		// Placed with its frame, like Neovim places a floating window with its border: its cells inside it.
-		let frame = self.frame_of(win);
+		let frame = self.decorations.frame_of(win);
 		let outer = [size[0] + frame.left + frame.right, size[1] + frame.top + frame.bottom];
 		let [x, y] = self.external_place(win, outer, depth);
 		Rect::new(x + frame.left, y + frame.top, size[0], size[1])
@@ -173,7 +174,7 @@ impl Editor {
 			};
 			Some(([corner[0] + left * cell.width, corner[1] + top * cell.height], cell))
 		};
-		position(place, outer, screen, self.cell, f64::from(self.scale), origin)
+		position(place, outer, screen, self.cell, f64::from(self.decorations.scale()), origin)
 	}
 }
 

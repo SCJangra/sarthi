@@ -4,10 +4,11 @@
 use renderer::{Decoration, Edges, Layer, LayerShadow, Rect, RenderCell, Scroll};
 use rpc::neovim::{CellText, Grid, GridCell as NvimGridCell, Window};
 
+use crate::Editor;
 use crate::compositor::cell_layer;
+use crate::editor::Placement;
 use crate::grid::GridState;
 use crate::preedit::preedit_layer;
-use crate::{Editor, Placement};
 
 impl Editor {
 	/// The grids shown over grid 1, in Neovim's drawing order, like its own compositor (`:help
@@ -147,10 +148,10 @@ impl Editor {
 		let rect = self.external_rect(id, win);
 		(layer.x, layer.y) = (rect.x, rect.y);
 		layer.shadow = shadow;
-		layer.outline = self.outline_of(win);
-		layer.corner_radius = self.corners_of(win);
-		layer.padding = self.padding_of(win);
-		let style = self.style_of(win);
+		layer.outline = self.decorations.outline_of(win, &self.highlights);
+		layer.corner_radius = self.decorations.corners_of(win);
+		layer.padding = self.decorations.padding_of(win);
+		let style = self.decorations.style_of(win);
 		layer.padding_background = (style.background.unwrap_or_else(|| self.background()), style.blend);
 		layer
 	}

@@ -3,9 +3,10 @@
 use renderer::{Edges, Layer};
 use rpc::neovim::{CellText, Grid, OptionSetEvent, OptionValue, RedrawNotification, WinViewportEvent, Window};
 
+use crate::editor::Placement;
 use crate::grid::GridState;
 use crate::preedit::PREEDIT_ID;
-use crate::{Editor, Placement, Redraw};
+use crate::{Editor, Redraw};
 
 impl Editor {
 	/// Applies a batch of redraw events in order. Neovim's state is only consistent once a redraw ends (`flush`), so
@@ -157,7 +158,7 @@ impl Editor {
 			self.scroll_animations.remove(&win);
 		}
 		match self.placements.remove(&grid) {
-			Some(Placement::Float { win, .. }) => _ = self.floats.remove(&win),
+			Some(Placement::Float { win, .. }) => self.decorations.remove(win),
 			Some(Placement::External { win, .. }) => {
 				self.places.remove(&win);
 				self.external_fonts.remove(&win);

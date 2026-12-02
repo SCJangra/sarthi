@@ -2,7 +2,8 @@
 
 use rpc::neovim::Grid;
 
-use crate::{Editor, Placement};
+use crate::Editor;
+use crate::editor::Placement;
 
 /// How the mouse pointer looks, by what's under it (see [`Editor::pointer_at`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

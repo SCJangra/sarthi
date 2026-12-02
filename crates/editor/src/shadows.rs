@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use renderer::{LayerShadow, Rect};
 use rpc::neovim::{Grid, Window};
 
+use crate::Editor;
+use crate::editor::Placement;
 use crate::external::{Place, Relative};
-use crate::{Editor, Placement};
 
 impl Editor {
 	/// The shadows under the floating windows among `placed`, by the grid of the window each is drawn with. Floats at
@@ -22,12 +23,7 @@ impl Editor {
 			})
 			.collect();
 		let zindex: HashMap<Window, u32> = floats.iter().map(|&(_, win, zindex, _)| (win, zindex)).collect();
-		let parent = |win: &Window| {
-			self.floats
-				.get(win)
-				.and_then(|float| float.parent)
-				.filter(|parent| zindex.contains_key(parent))
-		};
+		let parent = |win: &Window| self.decorations.parent(*win).filter(|parent| zindex.contains_key(parent));
 		// Up to the float it's attached to, if any, and on from there; at most once per float, so a loop ends.
 		let level = |mut win: Window| {
 			for _ in 0..floats.len() {
@@ -43,7 +39,7 @@ impl Editor {
 		for &(id, win, _, [col, row]) in &floats {
 			let level = level(win);
 			let first = *first_of_level.entry(level).or_insert(id);
-			let Some(shadow) = self.shadow_of(win) else { continue };
+			let Some(shadow) = self.decorations.shadow_of(win) else { continue };
 			let (grid, cell) = (&self.grids[&id], self.cell);
 			let [width, height] = [grid.width * cell.width, grid.height * cell.height];
 			// Its cells': a float has no frame.
@@ -87,9 +83,9 @@ impl Editor {
 		let mut groups: Vec<(Window, Grid, LayerShadow)> = Vec::new();
 		for &(id, placement) in placed {
 			let Placement::External { win, .. } = placement else { continue };
-			let Some(shadow) = self.shadow_of(*win) else { continue };
-			let rect = self.shadow_area(*win, self.external_rect(id, *win));
-			let (root, radius) = (root(*win), self.shadow_radius(*win));
+			let Some(shadow) = self.decorations.shadow_of(*win) else { continue };
+			let rect = self.decorations.shadow_area(*win, self.external_rect(id, *win));
+			let (root, radius) = (root(*win), self.decorations.shadow_radius(*win));
 			match groups
 				.iter_mut()
 				.find(|(group_root, _, group)| *group_root == root && group.shadow == shadow)

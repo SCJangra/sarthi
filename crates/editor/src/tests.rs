@@ -9,7 +9,8 @@ use rpc::sarthi::{Animation, CursorAnimationSettings, ScrollAnimationSettings, S
 use serde::de::IgnoredAny;
 use text::{CellSize, FontId};
 
-use super::{Anchor, Editor, FloatStyle, GridPosition, OutlineStyle, Place, Pointer, Preedit, Redraw, Relative};
+use super::{Anchor, Editor, FloatStyle, GridPosition, OutlineStyle, Place, Pointer, Redraw, Relative};
+use crate::preedit::Preedit;
 
 const FG: u32 = 0xC7C7C7;
 const BG: u32 = 0x1C1C1C;
@@ -895,7 +896,8 @@ fn floating_windows_have_the_shadow() {
 
 	// Forgotten with the float's grid.
 	flush(&mut editor, vec![RedrawNotification::GridDestroy(vec![GridDestroyEvent { grid: Grid(3) }])]);
-	assert!(editor.floats.is_empty());
+	let default = editor.decorations.style_of(win_of(999));
+	assert_eq!(editor.decorations.style_of(win_of(3)), default);
 }
 
 #[test]
