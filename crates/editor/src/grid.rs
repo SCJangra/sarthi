@@ -1,31 +1,15 @@
 //! What Neovim drew to a grid: its cells and cursor, kept up to date from `grid_*` events.
 
+mod cell;
+
+pub use cell::GridCell;
+
 use renderer::{BarOrientation, Cursor, Decoration, Layer, RenderCell, TextStyle};
-use rpc::neovim::{CellText, CursorShape, GridCell as NvimGridCell, HlId};
+use rpc::neovim::{CursorShape, GridCell as NvimGridCell, HlId};
 use text::{CellSize, FontId};
 
 use crate::cursor::CursorStyle;
 use crate::highlight::HighlightState;
-
-/// A cell of a grid: its text and highlight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GridCell {
-	/// A character, or a grapheme cluster; empty for the right half of a double-width character.
-	pub text: CellText,
-	/// Highlight from `hl_attr_define`; 0 is the default highlight.
-	pub hl_id: HlId,
-}
-
-impl GridCell {
-	/// An empty cell, shown as a space
-	///
-	/// # Panics
-	///
-	/// Never: a space fits in a cell.
-	pub fn blank() -> Self {
-		Self { text: CellText::from(" ").expect("a space fits in a cell"), hl_id: HlId::DEFAULT }
-	}
-}
 
 /// What Neovim drew to a grid: its cells, and the cursor's place in it.
 #[derive(Debug, Clone, PartialEq, Eq)]

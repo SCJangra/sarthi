@@ -7,18 +7,19 @@ mod placement;
 mod pointer;
 mod viewport;
 
-use std::collections::HashMap;
-
 pub use grid_position::GridPosition;
 pub use place::{Anchor, Place, Relative};
 pub(crate) use placement::Placement;
 pub use pointer::Pointer;
+pub(crate) use viewport::Viewport;
+
+use std::collections::HashMap;
+
 use renderer::{Decoration, Edges, Layer, LayerShadow, Rect, RenderCell, Scroll};
 use rpc::neovim::{CellText, Grid, GridCell as NvimGridCell, WinViewportEvent, Window};
 use rpc::sarthi::ScrollAnimationSettings;
 use smart_default::SmartDefault;
 use text::{CellSize, FontId};
-pub(crate) use viewport::Viewport;
 
 use crate::cursor::CursorStyle;
 use crate::decoration::{Decorations, FloatStyle};

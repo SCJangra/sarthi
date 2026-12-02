@@ -2,13 +2,13 @@
 
 mod redraw;
 
+pub use redraw::Redraw;
+
 use renderer::{Edges, Layer};
 use rpc::neovim::{CellText, Grid, OptionSetEvent, OptionValue, RedrawNotification, Window};
 use rpc::sarthi::{CursorAnimationSettings, ScrollAnimationSettings};
 use smart_default::SmartDefault;
 use text::{CellSize, FontId};
-
-pub use redraw::Redraw;
 
 use crate::cursor::CursorState;
 use crate::decoration::FloatStyle;

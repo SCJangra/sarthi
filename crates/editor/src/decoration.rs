@@ -2,12 +2,13 @@
 
 mod style;
 
+pub use style::{FloatStyle, OutlineStyle};
+
 use std::collections::HashMap;
 
 use renderer::{Edges, Outline, Rect, Shadow};
 use rpc::neovim::Window;
 use smart_default::SmartDefault;
-pub use style::{FloatStyle, OutlineStyle};
 
 use crate::highlight::HighlightState;
 

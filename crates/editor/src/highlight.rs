@@ -1,5 +1,11 @@
 //! Neovim's highlights (`:help ui-event-hl_attr_define`): the colors and attributes of each highlight id.
 
+mod cell_style;
+mod default_colors;
+
+pub use cell_style::CellStyle;
+pub use default_colors::DefaultColors;
+
 use std::collections::HashMap;
 
 use renderer::Underline;
@@ -9,44 +15,6 @@ use smart_default::SmartDefault;
 /// Default colors until Neovim sends its own, matching what Neovim uses when none are set.
 const INITIAL_DEFAULT_COLORS: DefaultColors =
 	DefaultColors { foreground: 0xFFFFFF, background: 0x000000, special: 0xFF0000 };
-
-/// Neovim's default colors (`default_colors_set`), as `0xRRGGBB`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DefaultColors {
-	/// Text color.
-	pub foreground: u32,
-	/// Background color.
-	pub background: u32,
-	/// Color of underlines and undercurls.
-	pub special: u32,
-}
-
-/// How a cell looks, with every color resolved to `0xRRGGBB`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CellStyle {
-	/// Text color.
-	pub foreground: u32,
-	/// Background color.
-	pub background: u32,
-
-	/// Color of underlines and undercurls.
-	pub special: u32,
-
-	/// Drawn in a bold face.
-	pub bold: bool,
-	/// Drawn in an italic face.
-	pub italic: bool,
-
-	/// The line drawn under the text, if any.
-	pub underline: Option<Underline>,
-	/// A line through the text.
-	pub strikethrough: bool,
-	/// A line over the text.
-	pub overline: bool,
-
-	/// How much of what's under the cell shows through its background, from 0 to 100 (`winblend`, `pumblend`).
-	pub blend: u8,
-}
 
 /// Neovim's highlight table, from `hl_attr_define`, `default_colors_set` and `hl_group_set`
 /// (`:help ui-event-hl_attr_define`)
