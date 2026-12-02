@@ -5,10 +5,10 @@ use std::ops::Range;
 use std::time::Instant;
 
 use arrayvec::ArrayString;
+use text::{Fonts, LineMetrics};
 
 use crate::color::{rgba, wgpu_color};
 use crate::cursor::{CursorAnimation, cursor_rect};
-use crate::font::LineMetrics;
 use crate::quad::{
 	FrameQuads, Quad, QuadPipeline, area_shadow, cell_backgrounds, cell_decorations, cursor_quad, outline_quad,
 	padding_quads,
@@ -16,9 +16,9 @@ use crate::quad::{
 use crate::scroll::{ScrollAnimations, SlidingRegion};
 use crate::shape::ShapePipeline;
 use crate::stencil;
-use crate::text::TextPipeline;
+use crate::text_pipeline::TextPipeline;
 use crate::{
-	Cursor, CursorShape, Decoration, Fonts, Layer, Motion, Rect, RenderCell, RendererConfig, RendererError, TextStyle,
+	Cursor, CursorShape, Decoration, Layer, Motion, Rect, RenderCell, RendererConfig, RendererError, TextStyle,
 };
 
 /// Draws [`Layer`]s to a window's surface with wgpu.
@@ -155,7 +155,7 @@ impl Renderer {
 		surface.configure(&device, &config);
 
 		let quads = QuadPipeline::new(&device, config.format);
-		let text = TextPipeline::new(&device, &queue, config.format);
+		let text = TextPipeline::new(&device, config.format);
 		let shape = ShapePipeline::new(&device, config.format);
 
 		let stencil = stencil::view(&device, config.width, config.height);
@@ -278,8 +278,8 @@ impl Renderer {
 				.prepare(&self.queue, surface.0, surface.1, corners, rgba(cursor.color, srgb));
 		}
 
-		let resolution = glyphon::Resolution { width: self.config.width, height: self.config.height };
-		self.text.prepare(&self.device, &self.queue, resolution, fonts, &pieces)?;
+		let (width, height) = (self.config.width, self.config.height);
+		self.text.prepare(&self.device, &self.queue, width, height, fonts, &pieces);
 
 		self.frame_quads.clear();
 		self.layer_quads.clear();
@@ -321,13 +321,12 @@ impl Renderer {
 				timestamp_writes: None,
 				multiview_mask: None,
 			});
-			draw_layers(&mut pass, &self.quads, &self.text, &self.shape, surface, &self.layer_quads)?;
+			draw_layers(&mut pass, &self.quads, &self.text, &self.shape, surface, &self.layer_quads);
 		}
 
 		self.queue.submit(Some(encoder.finish()));
 		pre_present();
 		self.queue.present(frame);
-		self.text.trim();
 
 		// The frame was still shown, but the next ones should use a surface that matches again.
 		if suboptimal {
@@ -572,7 +571,7 @@ fn draw_layers(
 	shape: &ShapePipeline,
 	surface: (u32, u32),
 	layers: &[LayerQuads],
-) -> Result<(), RendererError> {
+) {
 	for (index, layer) in layers.iter().enumerate() {
 		if !layer.around.is_empty() {
 			pass.set_scissor_rect(0, 0, surface.0, surface.1);
@@ -587,10 +586,9 @@ fn draw_layers(
 		quads.render(pass, layer.under_text.clone());
 		pass.set_stencil_reference(stencil::reference(index));
 		quads.render_mask(pass, layer.mask.clone());
-		text.render(pass, index)?;
+		text.render(pass, index);
 		quads.render(pass, layer.over_text.clone());
 	}
-	Ok(())
 }
 
 #[cfg(test)]
@@ -603,8 +601,10 @@ mod tests {
 	use crate::quad::{FrameQuads, QuadPipeline};
 	use crate::scroll::ScrollAnimations;
 	use crate::shape::ShapePipeline;
-	use crate::text::TextPipeline;
-	use crate::{CellSize, Decoration, FontId, Fonts, Layer, RenderCell, RendererConfig, TextStyle};
+	use crate::text_pipeline::TextPipeline;
+	use text::{CellSize, FontId, Fonts};
+
+	use crate::{Decoration, Layer, RenderCell, RendererConfig, TextStyle};
 
 	/// Cells of the bundled font at 14 pixels, which the tests draw with.
 	const CELL: CellSize = CellSize { width: 8, height: 19 };
@@ -624,7 +624,7 @@ mod tests {
 			x: 0,
 			y: 0,
 			cell: CELL,
-			font: crate::FontId::MAIN,
+			font: text::FontId::MAIN,
 			width: 1,
 			height: 1,
 			cells: vec![cell],
@@ -655,7 +655,7 @@ mod tests {
 
 	/// Draws `layers` like the renderer does, with a cursor shape over them if given, into a [`WIDTH`] × 19 texture,
 	/// and returns its pixels row by row and the cell size, or `None` without a GPU.
-	fn drawn(layers: &[Layer], shape: Option<([[f32; 2]; 4], u32)>) -> Option<(Vec<[u8; 4]>, crate::CellSize)> {
+	fn drawn(layers: &[Layer], shape: Option<([[f32; 2]; 4], u32)>) -> Option<(Vec<[u8; 4]>, text::CellSize)> {
 		let (width, height) = (WIDTH, 19);
 		smol::block_on(async {
 			let gpu = crate::test_gpu::gpu()?;
@@ -676,11 +676,10 @@ mod tests {
 			let mut fonts = Fonts::new();
 			let (cell, lines) = (fonts.cell_size(FontId::MAIN), fonts.line_metrics(FontId::MAIN));
 			assert_eq!(cell, CELL, "the layers' cells are the font's");
-			let mut text = TextPipeline::new(device, queue, format);
+			let mut text = TextPipeline::new(device, format);
 			let scrolls = ScrollAnimations::new(RendererConfig::default().scroll);
 			let pieces = pieces(layers, &scrolls, (width, height), Instant::now());
-			let resolution = glyphon::Resolution { width, height };
-			text.prepare(device, queue, resolution, &mut fonts, &pieces).unwrap();
+			text.prepare(device, queue, width, height, &mut fonts, &pieces);
 
 			let mut frame = FrameQuads::default();
 			let ranges: Vec<_> = pieces
@@ -722,7 +721,7 @@ mod tests {
 					timestamp_writes: None,
 					multiview_mask: None,
 				});
-				draw_layers(&mut pass, &pipeline, &text, &shape_pipeline, (width, height), &ranges).unwrap();
+				draw_layers(&mut pass, &pipeline, &text, &shape_pipeline, (width, height), &ranges);
 			}
 
 			let buffer = device.create_buffer(&wgpu::BufferDescriptor {

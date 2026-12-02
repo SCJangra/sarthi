@@ -2,7 +2,9 @@
 
 use arrayvec::ArrayString;
 
-use crate::{CellSize, Edges, FontId, Motion, Rect};
+use text::{CellSize, FontId};
+
+use crate::{Edges, Motion, Rect};
 
 /// A block of cells at a position in the window, e.g. one of Neovim's grids, each cell `cell` large.
 #[derive(Debug, Clone, PartialEq)]

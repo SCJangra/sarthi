@@ -1,9 +1,10 @@
 //! The cursor's style from Neovim's modes (`:help ui-event-mode_info_set`), and how its moves animate.
 
-use renderer::{CellSize, CursorMotion};
+use renderer::CursorMotion;
 use rpc::neovim::{CursorShape, HlId, ModeInfo};
 use rpc::sarthi::{CursorAnimationSettings, CursorMove, Mode};
 use smart_default::SmartDefault;
+use text::CellSize;
 
 /// How Neovim wants the cursor drawn, from `mode_info_set`, `mode_change`, `busy_start` and `busy_stop`
 /// (`:help ui-event-mode_info_set`), and how it moves to where it's drawn next.
@@ -134,9 +135,9 @@ fn mode_of(name: &str) -> Option<Mode> {
 
 #[cfg(test)]
 mod tests {
-	use renderer::CellSize;
 	use rpc::neovim::{CursorShape, HlId, ModeInfo};
 	use rpc::sarthi::{Animation, CursorAnimationSettings, CursorOverride, Mode, Modes, Span};
+	use text::CellSize;
 
 	use super::{CursorState, CursorStyle};
 

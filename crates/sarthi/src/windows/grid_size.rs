@@ -1,6 +1,6 @@
 //! How many cells fit in the window.
 
-use renderer::CellSize;
+use text::CellSize;
 use winit::dpi::PhysicalSize;
 
 /// Dimensions of a grid, in cells.
@@ -21,7 +21,7 @@ impl GridSize {
 
 #[cfg(test)]
 mod tests {
-	use renderer::CellSize;
+	use text::CellSize;
 	use winit::dpi::PhysicalSize;
 
 	use super::GridSize;

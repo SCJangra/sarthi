@@ -1,7 +1,8 @@
 //! Where external windows go: sarthi places them itself, since Neovim leaves that to the UI (`:help ui-multigrid`).
 
-use renderer::{CellSize, Edges, Rect};
+use renderer::{Edges, Rect};
 use rpc::neovim::{Grid, Window};
+use text::CellSize;
 
 use crate::{Editor, Placement};
 
@@ -178,8 +179,8 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
-	use renderer::CellSize;
 	use rpc::neovim::Window;
+	use text::CellSize;
 
 	use super::{Anchor, Place, Relative, at_cursor, position};
 

@@ -112,10 +112,9 @@ fn bar_percentage(shape: CursorShape) -> u32 {
 
 #[cfg(test)]
 mod tests {
-	use renderer::{
-		BarOrientation, CellSize, Cursor, CursorShape, Decoration, FontId, Layer, RenderCell, TextStyle, Underline,
-	};
+	use renderer::{BarOrientation, Cursor, CursorShape, Decoration, Layer, RenderCell, TextStyle, Underline};
 	use rpc::neovim::CellText;
+	use text::{CellSize, FontId};
 
 	use super::{Preedit, cursor_rect, preedit_layer};
 

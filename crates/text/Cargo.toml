@@ -6,7 +6,11 @@ edition = { workspace = true }
 [dependencies]
 fontdb = { workspace = true }
 harfrust = { workspace = true }
+rustc-hash = { workspace = true }
+smart-default = { workspace = true }
 swash = { workspace = true }
+thiserror = { workspace = true }
+zeno = { workspace = true }
 
 [lints]
 workspace = true

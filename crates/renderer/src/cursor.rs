@@ -137,7 +137,9 @@ mod tests {
 	use std::time::{Duration, Instant};
 
 	use super::{CursorAnimation, CursorMotion, cursor_rect, lead};
-	use crate::{BarOrientation, CellSize, Cursor, CursorShape, Easing, Layer, Motion};
+	use text::CellSize;
+
+	use crate::{BarOrientation, Cursor, CursorShape, Easing, Layer, Motion};
 
 	const CELL: CellSize = CellSize { width: 10, height: 20 };
 
@@ -255,7 +257,7 @@ mod tests {
 			x: 20,
 			y: 20,
 			cell: CELL,
-			font: crate::FontId::MAIN,
+			font: text::FontId::MAIN,
 			width: 10,
 			height: 5,
 			cells: Vec::new(),

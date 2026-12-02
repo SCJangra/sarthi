@@ -7,12 +7,11 @@ edition = { workspace = true }
 smart-default = { workspace = true }
 arrayvec = { workspace = true }
 bytemuck = { workspace = true }
-cosmic-text = { workspace = true }
-glyphon = { workspace = true }
+etagere = { workspace = true }
+text = { workspace = true }
 rustc-hash = { workspace = true }
 thiserror = { workspace = true }
 wgpu = { workspace = true }
-zeno = { workspace = true }
 
 [dev-dependencies]
 smol = { workspace = true }

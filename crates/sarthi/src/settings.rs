@@ -1,11 +1,12 @@
 //! How sarthi's settings (`rpc::sarthi::Settings`, set with `require("sarthi").setup()`) apply to the renderer.
 
 use editor::{FloatStyle, OutlineStyle};
-use renderer::{Edges, Motion, Shadow, UnderlineSize};
+use renderer::{Edges, Motion, Shadow};
 use rpc::sarthi::{
 	Filetypes, FloatWindow, ScrollAnimationSettings, ScrolledWindow, Settings, WindowOptions, WindowSettings,
 	WindowVariable,
 };
+use text::UnderlineSize;
 
 /// How the renderer moves scrolled text.
 pub fn scroll_motion(settings: &Settings) -> Option<Motion> {

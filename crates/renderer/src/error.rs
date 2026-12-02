@@ -38,12 +38,4 @@ pub enum RendererError {
 	/// The surface's configuration is invalid, a bug in the renderer.
 	#[error("SurfaceValidation")]
 	SurfaceValidation,
-
-	/// Text couldn't be prepared for drawing, e.g. the glyph atlas is full.
-	#[error("PrepareText({0})")]
-	PrepareText(#[from] glyphon::PrepareError),
-
-	/// Text couldn't be drawn.
-	#[error("RenderText({0})")]
-	RenderText(#[from] glyphon::RenderError),
 }

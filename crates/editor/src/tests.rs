@@ -1,4 +1,4 @@
-use renderer::{CellSize, Cursor, CursorMotion, CursorShape, Edges, FontId, Layer, Shadow};
+use renderer::{Cursor, CursorMotion, CursorShape, Edges, Layer, Shadow};
 use rpc::neovim::{
 	CellText, DefaultColorsSetEvent, Grid, GridCell, GridCursorGotoEvent, GridDestroyEvent, GridLineEvent,
 	GridResizeEvent, HlAttrDefineEvent, HlAttrs, HlGroupSetEvent, HlId, MsgSetPosEvent, OptionSetEvent, OptionValue,
@@ -7,6 +7,7 @@ use rpc::neovim::{
 };
 use rpc::sarthi::{Animation, CursorAnimationSettings, ScrollAnimationSettings, ScrollOverride, Span};
 use serde::de::IgnoredAny;
+use text::{CellSize, FontId};
 
 use super::{Anchor, Editor, FloatStyle, GridPosition, OutlineStyle, Place, Pointer, Preedit, Redraw, Relative};
 

@@ -16,10 +16,11 @@ mod shadows;
 
 use std::collections::HashMap;
 
-use renderer::{CellSize, Edges, FontId, Layer, Outline, Rect, Shadow};
+use renderer::{Edges, Layer, Outline, Rect, Shadow};
 use rpc::neovim::{CellText, Grid, Window};
 use rpc::sarthi::{CursorAnimationSettings, ScrollAnimationSettings};
 use smart_default::SmartDefault;
+use text::{CellSize, FontId};
 
 use crate::cursor::CursorState;
 use crate::external::at_cursor;

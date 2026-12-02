@@ -224,7 +224,9 @@ mod tests {
 
 	use super::ScrollAnimations;
 	use crate::animation::{Easing, Motion};
-	use crate::{BarOrientation, CellSize, Cursor, CursorShape, Decoration, Layer, RenderCell, Scroll, TextStyle};
+	use text::CellSize;
+
+	use crate::{BarOrientation, Cursor, CursorShape, Decoration, Layer, RenderCell, Scroll, TextStyle};
 
 	const DURATION: Duration = Duration::from_millis(150);
 	const CELL: CellSize = CellSize { width: 8, height: 16 };
@@ -255,7 +257,7 @@ mod tests {
 			x: 0,
 			y: 0,
 			cell: CELL,
-			font: crate::FontId::MAIN,
+			font: text::FontId::MAIN,
 			width,
 			height: rows.len() as u32,
 			cells,

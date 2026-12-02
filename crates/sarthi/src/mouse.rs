@@ -2,8 +2,8 @@
 //! releases of buttons, wheel turns, and moves when the `mousemoveevent` option asks for them, each on a grid's cell.
 
 use editor::{Editor, Pointer};
-use renderer::CellSize;
 use rpc::neovim::{Grid, InputMouseParams, MouseButton, MouseInput, WheelDirection};
+use text::CellSize;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
 use winit::keyboard::ModifiersState;
@@ -194,12 +194,12 @@ fn notation(modifiers: ModifiersState) -> String {
 #[cfg(test)]
 mod tests {
 	use editor::Editor;
-	use renderer::CellSize;
 	use rpc::neovim::{
 		Grid, GridResizeEvent, InputMouseParams, MouseButton, MouseInput, OptionSetEvent, OptionValue,
 		RedrawNotification, WheelDirection, WinExternalPosEvent, WinPosEvent, Window,
 	};
 	use serde::de::IgnoredAny;
+	use text::CellSize;
 	use winit::dpi::PhysicalPosition;
 	use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
 	use winit::keyboard::ModifiersState;

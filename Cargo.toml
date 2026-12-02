@@ -18,6 +18,7 @@ rayon = "1"
 arrayvec = { version = "0.7", features = ["serde"] }
 editor = { package = "sarthi-editor", path = "crates/editor" }
 renderer = { package = "sarthi-renderer", path = "crates/renderer" }
+text = { package = "sarthi-text", path = "crates/text" }
 rpc = { package = "sarthi-rpc", path = "crates/rpc" }
 rmp = "0.8"
 rmp-serde = "1"
@@ -34,15 +35,14 @@ wayland-backend = { version = "0.3", features = ["client_system"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wgpu = "30"
-glyphon = "0.12"
-# The cells the input method's text takes (`editor::preedit`); the version the fonts already use.
+# The glyph atlas the renderer packs rasterized glyphs into.
+etagere = "0.3"
+# The cells the input method's text takes (`editor::preedit`), in the version wgpu's shader compiler already uses.
 unicode-width = "0.1"
 rustc-hash = "2"
 bytemuck = { version = "1", features = ["derive"] }
 # Path rasterizer swash uses; draws the characters sarthi shapes itself (box drawing, blocks, powerline).
 zeno = "0.3"
-# glyphon's cosmic-text, with the shaping cache: without it, laying out a full screen takes ~20× longer.
-cosmic-text = { version = "0.19", features = ["shape-run-cache"] }
 smol = "2"
 tracing = "0.1"
 # sarthi's command line.
@@ -51,8 +51,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Clipboard access through the window's display: on Wayland it uses the window's connection, which works on every
 # compositor.
 window_clipboard = "0.5"
+# sarthi-text finds font files for family names with it, among the system's fonts and the bundled ones.
 fontdb = "0.24"
+# sarthi-text shapes text with it, turning characters into a font's glyphs and their positions.
 harfrust = "0.16"
+# sarthi-text reads font metrics with it and rasterizes glyphs, colour emoji included.
 swash = "0.2"
 
 [workspace.package]

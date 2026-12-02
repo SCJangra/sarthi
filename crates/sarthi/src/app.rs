@@ -19,7 +19,7 @@ use winit::window::{CursorIcon, Window, WindowAttributes, WindowId};
 use editor::preedit::{Preedit, cursor_rect};
 use editor::{Editor, Pointer, Redraw};
 use flume::Receiver;
-use renderer::{CellSize, FontId, Fonts, Frame, Rect, Renderer, RendererConfig, RendererError, TextSize};
+use renderer::{Frame, Rect, Renderer, RendererConfig, RendererError};
 use rpc::client::{Message, Nvim};
 use rpc::neovim::{
 	ClientInfo, ClientVersion, InputMouseParams, Notification, RedrawNotification, UiAttachParams, UiOptions,
@@ -29,6 +29,7 @@ use rpc::sarthi::{
 	CmdheightChangedArgs, FILES, FloatsChangedArgs, Font, FontFamily, FontSize, MODULES, STARTUP, Settings,
 	WinClosedArgs, WinScrolledArgs, WindowOptions, WindowVariable,
 };
+use text::{CellSize, FontId, Fonts, TextSize};
 
 use crate::api::{self, MainTask};
 use crate::blur::Blur;
@@ -181,6 +182,10 @@ impl App {
 			eprintln!("sarthi: {error}");
 		}
 
+		// Fonts the user names, and characters the chosen fonts lack, are found among the system's.
+		let mut fonts = Fonts::new();
+		fonts.load_system_fonts();
+
 		Ok(Self {
 			font: Font {
 				family: FontFamily::Named(Vec::new()),
@@ -193,7 +198,7 @@ impl App {
 			config,
 			window: None,
 			editor: Editor::default(),
-			fonts: Fonts::new(),
+			fonts,
 			guifont: String::new(),
 			linespace: 0,
 			nvim,

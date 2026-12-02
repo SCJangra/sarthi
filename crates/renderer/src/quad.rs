@@ -3,13 +3,12 @@
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
+use text::{CellSize, LineMetrics};
 
 use crate::color::rgba;
-use crate::font::LineMetrics;
 use crate::stencil;
 use crate::{
-	BarOrientation, CellSize, CursorShape, Decoration, Edges, Layer, LayerShadow, Outline, Rect, RenderCell, Shadow,
-	Underline,
+	BarOrientation, CursorShape, Decoration, Edges, Layer, LayerShadow, Outline, Rect, RenderCell, Shadow, Underline,
 };
 
 /// A rectangle in physical pixels, with optional rounded corners and border.
@@ -585,8 +584,9 @@ mod tests {
 		DASHES, DOTS, Quad, QuadPipeline, WAVE, background_runs, cell_decorations, cursor_quad, disjoint, padding_quads,
 	};
 	use crate::color::rgba;
-	use crate::font::LineMetrics;
-	use crate::{BarOrientation, CellSize, Cursor, CursorShape, Decoration, Layer, RenderCell, TextStyle, Underline};
+	use text::{CellSize, LineMetrics};
+
+	use crate::{BarOrientation, Cursor, CursorShape, Decoration, Layer, RenderCell, TextStyle, Underline};
 
 	fn cells(backgrounds: &[u32]) -> Vec<RenderCell> {
 		let style = TextStyle { foreground: 0xFFFFFF, bold: false, italic: false };
@@ -637,7 +637,7 @@ mod tests {
 			x: 8,
 			y: 19,
 			cell: CellSize { width: 8, height: 19 },
-			font: crate::FontId::MAIN,
+			font: text::FontId::MAIN,
 			width: 10,
 			height: 5,
 			cells: Vec::new(),
@@ -675,7 +675,7 @@ mod tests {
 			x: 0,
 			y: 19,
 			cell,
-			font: crate::FontId::MAIN,
+			font: text::FontId::MAIN,
 			width: 6,
 			height: 1,
 			cells,
@@ -722,7 +722,7 @@ mod tests {
 			x: 4,
 			y: 4,
 			cell: CellSize { width: 8, height: 19 },
-			font: crate::FontId::MAIN,
+			font: text::FontId::MAIN,
 			width: 2,
 			height: 1,
 			cells: vec![cell(0xFF0000), cell(0x202020)],

@@ -1,7 +1,8 @@
 //! A grid as a layer for the renderer, with its highlights resolved and the cursor drawn.
 
-use renderer::{BarOrientation, CellSize, Cursor, Decoration, FontId, Layer, RenderCell, TextStyle};
+use renderer::{BarOrientation, Cursor, Decoration, Layer, RenderCell, TextStyle};
 use rpc::neovim::{CursorShape, HlId};
+use text::{CellSize, FontId};
 
 use crate::cursor::CursorStyle;
 use crate::grid::GridState;
@@ -86,8 +87,9 @@ fn draw_cursor(layer: &mut Layer, row: u32, col: u32, style: CursorStyle, highli
 
 #[cfg(test)]
 mod tests {
-	use renderer::{BarOrientation, CellSize, Cursor, TextStyle};
+	use renderer::{BarOrientation, Cursor, TextStyle};
 	use rpc::neovim::{CellText, CursorShape, DefaultColorsSetEvent, GridCell, HlAttrDefineEvent, HlAttrs, HlId};
+	use text::CellSize;
 
 	use super::cell_layer;
 	use crate::cursor::CursorStyle;
