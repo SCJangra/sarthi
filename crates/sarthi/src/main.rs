@@ -8,7 +8,6 @@ mod clipboard;
 mod error;
 mod guifont;
 mod input;
-mod mouse;
 mod place;
 mod settings;
 mod startup;

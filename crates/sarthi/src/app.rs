@@ -10,7 +10,7 @@ use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::event_loop::EventLoopProxy;
-use winit::keyboard::{Key, ModifiersState, NamedKey};
+use winit::keyboard::{Key, NamedKey};
 use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::platform::x11::WindowAttributesExtX11;
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
@@ -36,8 +36,7 @@ use crate::blur::Blur;
 use crate::clipboard::Clipboard;
 use crate::error::{Error, StartError};
 use crate::guifont;
-use crate::input::{committed_text, neovim_keys};
-use crate::mouse::Mouse;
+use crate::input::Input;
 use crate::settings;
 use crate::startup;
 use crate::windows::{GridSize, WindowConfig};
@@ -69,11 +68,8 @@ pub struct App {
 	/// The fonts external windows asked for (`sarthi.font`), by window, so they're sized again with the main one.
 	pub window_fonts: HashMap<rpc::neovim::Window, Font>,
 
-	/// Modifier keys held right now, for the keys and mouse events sent to Neovim.
-	pub modifiers: ModifiersState,
-
-	/// What the mouse is doing over the window.
-	pub mouse: Mouse,
+	/// Key presses, mouse events and input method text, turned into Neovim's input.
+	pub input: Input,
 
 	/// How the pointer looks over the window, as last set.
 	pub pointer: Pointer,
@@ -191,7 +187,7 @@ impl App {
 				family: FontFamily::Named(Vec::new()),
 				size: FontSize::Points(TextSize::points(config.font_size)),
 			},
-			mouse: Mouse::new(Settings::default().touchpad.scroll_speed),
+			input: Input::new(Settings::default().touchpad.scroll_speed),
 			pointer: Pointer::Arrow,
 			settings: Settings::default(),
 			window_mistakes: HashMap::new(),
@@ -204,7 +200,6 @@ impl App {
 			nvim,
 			ui_size: GridSize { width: 0, height: 0 },
 			window_fonts: HashMap::new(),
-			modifiers: ModifiersState::empty(),
 			error: None,
 		})
 	}
@@ -418,7 +413,7 @@ impl App {
 
 	/// Shows the pointer's look for what's under it in `window`, if it changed.
 	fn update_pointer(&mut self, window: &Window) {
-		let Some(pointer) = self.mouse.pointer(&self.editor) else { return };
+		let Some(pointer) = self.input.pointer(&self.editor) else { return };
 		if pointer != self.pointer {
 			self.pointer = pointer;
 			window.set_cursor(match pointer {
@@ -547,7 +542,7 @@ impl App {
 	/// Uses `settings` from now on, if their values make sense. Text drawn with other underlines is laid out again.
 	pub(crate) fn apply_settings(&mut self, settings: Settings) -> Result<(), String> {
 		settings.validate()?;
-		self.mouse.set_touchpad_scroll(settings.touchpad.scroll_speed);
+		self.input.set_touchpad_scroll(settings.touchpad.scroll_speed);
 		self.editor.set_cursor_animation(settings.cursor_animation.clone());
 		self.editor.set_see_through(settings.background.opacity < 1.0);
 		if let Some(state) = &mut self.window {
@@ -613,12 +608,7 @@ impl App {
 
 	/// Types a key press in Neovim. Errors mean the connection closed, after which the app exits anyway.
 	fn send_key(&self, event: &KeyEvent) {
-		if event.state != ElementState::Pressed {
-			return;
-		}
-		let Some(keys) = neovim_keys(&event.logical_key, event.text.as_deref(), event.location, self.modifiers) else {
-			return;
-		};
+		let Some(keys) = self.input.keys(event) else { return };
 		if let Ok(nvim) = &self.nvim
 			&& let Err(error) = nvim.input(&keys)
 		{
@@ -636,7 +626,7 @@ impl App {
 			},
 			Ime::Commit(text) => {
 				self.editor.set_preedit(None);
-				let keys = committed_text(&text);
+				let keys = Input::committed_text(&text);
 				if let Ok(nvim) = &self.nvim
 					&& let Err(error) = nvim.input(&keys)
 				{
@@ -728,21 +718,21 @@ impl ApplicationHandler<AppEvent> for App {
 				// The text size changed, even if the grid size didn't.
 				window.request_redraw();
 			},
-			WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+			WindowEvent::ModifiersChanged(modifiers) => self.input.set_modifiers(modifiers.state()),
 			WindowEvent::CursorMoved { position, .. } => {
-				let event = self.mouse.moved(position, &self.editor, self.modifiers);
+				let event = self.input.moved(position, &self.editor);
 				self.send_mouse(event);
 				self.update_pointer(&window);
 			},
-			WindowEvent::CursorLeft { .. } => self.mouse.left(),
+			WindowEvent::CursorLeft { .. } => self.input.left(),
 			WindowEvent::MouseInput { state, button, .. } => {
-				let event = self.mouse.button(button, state, &self.editor, self.modifiers);
+				let event = self.input.button(button, state, &self.editor);
 				self.send_mouse(event);
 				// A drag may end over something else.
 				self.update_pointer(&window);
 			},
 			WindowEvent::MouseWheel { delta, .. } => {
-				let events = self.mouse.wheel(delta, &self.editor, self.cell_size(), self.modifiers);
+				let events = self.input.wheel(delta, &self.editor, self.cell_size());
 				self.send_mouse(events);
 			},
 			// Synthetic presses are keys already held when the window gained focus.

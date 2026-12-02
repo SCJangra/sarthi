@@ -8,9 +8,6 @@ use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta};
 use winit::keyboard::ModifiersState;
 
-/// Lines a wheel notch scrolls, the default of Neovim's `mousescroll`.
-const LINES_PER_NOTCH: f64 = 3.0;
-
 /// What the mouse is doing over a window.
 #[derive(Debug)]
 pub struct Mouse {
@@ -31,6 +28,9 @@ pub struct Mouse {
 }
 
 impl Mouse {
+	/// Lines a wheel notch scrolls, the default of Neovim's `mousescroll`.
+	const LINES_PER_NOTCH: f64 = 3.0;
+
 	pub fn new(touchpad_scroll: f64) -> Self {
 		Self { touchpad_scroll, position: None, held: None, last: None, wheel: (0.0, 0.0) }
 	}
@@ -67,7 +67,7 @@ impl Mouse {
 			return None;
 		}
 		self.last = Some((grid, row, col));
-		Some(InputMouseParams { input, modifiers: notation(modifiers), grid, row, col })
+		Some(InputMouseParams { input, modifiers: Self::notation(modifiers), grid, row, col })
 	}
 
 	/// How the pointer should look where it is, or `None` to keep its look: while a button is held, e.g. dragging a
@@ -116,7 +116,7 @@ impl Mouse {
 				self.held = Some((button, hit.grid));
 				self.last = Some((hit.grid, row, col));
 				let input = MouseInput::Press(button);
-				Some(InputMouseParams { input, modifiers: notation(modifiers), grid: hit.grid, row, col })
+				Some(InputMouseParams { input, modifiers: Self::notation(modifiers), grid: hit.grid, row, col })
 			},
 			// The press was sent, so the release is too, even if mouse input went off since.
 			ElementState::Released => {
@@ -124,7 +124,7 @@ impl Mouse {
 				self.held = None;
 				let (row, col) = editor.grid_cell(grid, position.x, position.y)?;
 				let input = MouseInput::Release(held);
-				Some(InputMouseParams { input, modifiers: notation(modifiers), grid, row, col })
+				Some(InputMouseParams { input, modifiers: Self::notation(modifiers), grid, row, col })
 			},
 		}
 	}
@@ -141,7 +141,7 @@ impl Mouse {
 			MouseScrollDelta::LineDelta(across, down) => (f64::from(across), f64::from(down)),
 			// A touchpad: rows (or columns) of movement, times the lines each scrolls, in notches.
 			MouseScrollDelta::PixelDelta(pixels) => {
-				let notches = self.touchpad_scroll / LINES_PER_NOTCH;
+				let notches = self.touchpad_scroll / Self::LINES_PER_NOTCH;
 				(pixels.x / f64::from(cell.width) * notches, pixels.y / f64::from(cell.height) * notches)
 			},
 		};
@@ -169,7 +169,7 @@ impl Mouse {
 		let (row, col) = (i64::from(hit.row), i64::from(hit.col));
 		let event = |direction| InputMouseParams {
 			input: MouseInput::Wheel(direction),
-			modifiers: notation(modifiers),
+			modifiers: Self::notation(modifiers),
 			grid: hit.grid,
 			row,
 			col,
@@ -178,17 +178,19 @@ impl Mouse {
 	}
 }
 
-/// The modifiers held, as Neovim names them for mouse events: one letter each, e.g. "SC" for Shift+Ctrl.
-fn notation(modifiers: ModifiersState) -> String {
-	[
-		(modifiers.shift_key(), 'S'),
-		(modifiers.control_key(), 'C'),
-		(modifiers.alt_key(), 'M'),
-		(modifiers.super_key(), 'D'),
-	]
-	.into_iter()
-	.filter_map(|(held, letter)| held.then_some(letter))
-	.collect()
+impl Mouse {
+	/// The modifiers held, as Neovim names them for mouse events, a letter each, like "SC" for Shift+Ctrl.
+	fn notation(modifiers: ModifiersState) -> String {
+		[
+			(modifiers.shift_key(), 'S'),
+			(modifiers.control_key(), 'C'),
+			(modifiers.alt_key(), 'M'),
+			(modifiers.super_key(), 'D'),
+		]
+		.into_iter()
+		.filter_map(|(held, letter)| held.then_some(letter))
+		.collect()
+	}
 }
 
 #[cfg(test)]

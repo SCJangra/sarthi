@@ -1,180 +1,251 @@
-//! Keys as Neovim's key notation (`:help key-notation`), for `nvim_input`.
+//! Keyboard, mouse and input method input for Neovim. Keys are written in Neovim's key notation
+//! (`:help key-notation`) for `nvim_input`, and mouse events are sent like the TUI sends them.
 
+mod mouse;
+
+use editor::{Editor, Pointer};
+use mouse::Mouse;
+use rpc::neovim::InputMouseParams;
+use text::CellSize;
+use winit::dpi::PhysicalPosition;
+use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta};
 use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 
-/// Text an input method committed, for `nvim_input`: typed as it is, but for `<`, which would start a key's name.
-pub fn committed_text(text: &str) -> String {
-	text.replace('<', "<lt>")
+/// Turns winit's key presses, mouse events and input method text into Neovim's input, with the modifier keys held.
+#[derive(Debug)]
+pub struct Input {
+	mouse: Mouse,
+	modifiers: ModifiersState,
 }
 
-/// Translates a key press into Neovim's key notation (`:help key-notation`) for `nvim_input`, or `None` for keys
-/// without one, e.g. a modifier on its own, or a dead key, whose character arrives with the next key press.
-///
-/// `key` and `text` are winit's `logical_key` and `text`, which ignore Ctrl: Ctrl+a arrives as "a" with Ctrl held.
-pub fn neovim_keys(key: &Key, text: Option<&str>, location: KeyLocation, modifiers: ModifiersState) -> Option<String> {
-	if let Some(name) = special_key(key, text, location) {
-		return Some(notation(name, true, modifiers));
+impl Input {
+	/// Input with no modifiers held, whose touchpad scrolls `touchpad_scroll` lines per row of finger movement.
+	pub fn new(touchpad_scroll: f64) -> Self {
+		Self { mouse: Mouse::new(touchpad_scroll), modifiers: ModifiersState::empty() }
 	}
 
-	let text = text.or(match key {
-		Key::Character(character) => Some(character.as_str()),
-		_ => None,
-	})?;
-
-	// Keys Neovim has names for are handled above; any other control character has no notation.
-	if text.chars().any(char::is_control) {
-		return None;
-	}
-	Some(notation(text, false, modifiers))
-}
-
-/// Writes `key` with its modifiers. Shift is only written for special keys and for Ctrl with a letter: otherwise the
-/// shifted character says it already (`A`, `$`), and Neovim reads e.g. `<M-S-a>` as `<M-A>`.
-fn notation(key: &str, special: bool, modifiers: ModifiersState) -> String {
-	let letter = key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic();
-	// Neovim always uses uppercase for shifted letters, which winit doesn't always report.
-	let key = if modifiers.shift_key() && letter { key.to_ascii_uppercase() } else { key.to_owned() };
-
-	let mut prefix = String::new();
-	if modifiers.shift_key() && (special || (modifiers.control_key() && letter)) {
-		prefix.push_str("S-");
-	}
-	if modifiers.control_key() {
-		prefix.push_str("C-");
-	}
-	if modifiers.alt_key() {
-		prefix.push_str("M-");
-	}
-	if modifiers.super_key() {
-		prefix.push_str("D-");
+	pub fn set_modifiers(&mut self, modifiers: ModifiersState) {
+		self.modifiers = modifiers;
 	}
 
-	match (prefix.is_empty() && !special, key.as_str()) {
-		// A literal "<" would start a key name.
-		(true, _) => key.replace('<', "<lt>"),
-		(false, "<") => format!("<{prefix}lt>"),
-		(false, _) => format!("<{prefix}{key}>"),
+	pub fn set_touchpad_scroll(&mut self, touchpad_scroll: f64) {
+		self.mouse.set_touchpad_scroll(touchpad_scroll);
+	}
+
+	/// The keys a key press types in Neovim, or `None` for a release or a key without notation.
+	pub fn keys(&self, event: &KeyEvent) -> Option<String> {
+		if event.state != ElementState::Pressed {
+			return None;
+		}
+		Self::neovim_keys(&event.logical_key, event.text.as_deref(), event.location, self.modifiers)
+	}
+
+	/// The mouse event the pointer moving to `position` sends, if any.
+	pub fn moved(&mut self, position: PhysicalPosition<f64>, editor: &Editor) -> Option<InputMouseParams> {
+		self.mouse.moved(position, editor, self.modifiers)
+	}
+
+	/// Forgets where the pointer was, once it left the window.
+	pub fn left(&mut self) {
+		self.mouse.left();
+	}
+
+	/// The mouse event a button press or release sends, if any.
+	pub fn button(&mut self, button: MouseButton, state: ElementState, editor: &Editor) -> Option<InputMouseParams> {
+		self.mouse.button(button, state, editor, self.modifiers)
+	}
+
+	/// The mouse events a wheel or touchpad turn sends, with cells of `cell` size.
+	pub fn wheel(&mut self, delta: MouseScrollDelta, editor: &Editor, cell: CellSize) -> Vec<InputMouseParams> {
+		self.mouse.wheel(delta, editor, cell, self.modifiers)
+	}
+
+	/// The pointer to show where the mouse is, if it's over the window.
+	pub fn pointer(&self, editor: &Editor) -> Option<Pointer> {
+		self.mouse.pointer(editor)
 	}
 }
 
-/// Neovim's name for keys that aren't typed as text.
-fn special_key(key: &Key, text: Option<&str>, location: KeyLocation) -> Option<&'static str> {
-	if location == KeyLocation::Numpad
-		&& let Some(name) = keypad_key(key)
-	{
-		return Some(name);
+impl Input {
+	/// Text an input method committed, for `nvim_input`: typed as it is, but for `<`, which would start a key's name.
+	pub fn committed_text(text: &str) -> String {
+		text.replace('<', "<lt>")
 	}
 
-	let Key::Named(key) = key else { return None };
-	let name = match key {
-		NamedKey::Enter => "CR",
-		NamedKey::Escape => "Esc",
-		NamedKey::Backspace => "BS",
-		NamedKey::Delete => "Del",
-		NamedKey::Tab => "Tab",
-		// Space can finish a dead key, producing its character instead.
-		NamedKey::Space if matches!(text, None | Some(" ")) => "Space",
-		NamedKey::ArrowUp => "Up",
-		NamedKey::ArrowDown => "Down",
-		NamedKey::ArrowLeft => "Left",
-		NamedKey::ArrowRight => "Right",
-		NamedKey::Home => "Home",
-		NamedKey::End => "End",
-		NamedKey::PageUp => "PageUp",
-		NamedKey::PageDown => "PageDown",
-		NamedKey::Insert => "Insert",
-		NamedKey::Help => "Help",
-		NamedKey::Undo => "Undo",
-		NamedKey::Find => "Find",
-		NamedKey::Select => "Select",
-		_ => return function_key(key),
-	};
-	Some(name)
-}
+	/// Translates a key press into Neovim's key notation (`:help key-notation`) for `nvim_input`, or `None` for keys
+	/// without one, e.g. a modifier on its own, or a dead key, whose character arrives with the next key press.
+	///
+	/// `key` and `text` are winit's `logical_key` and `text`, which ignore Ctrl: Ctrl+a arrives as "a" with Ctrl held.
+	pub fn neovim_keys(
+		key: &Key,
+		text: Option<&str>,
+		location: KeyLocation,
+		modifiers: ModifiersState,
+	) -> Option<String> {
+		if let Some(name) = Self::special_key(key, text, location) {
+			return Some(Self::notation(name, true, modifiers));
+		}
 
-/// Keypad keys: digits and operators with NumLock on, navigation keys with it off.
-fn keypad_key(key: &Key) -> Option<&'static str> {
-	let name = match key {
-		Key::Character(character) => match character.as_str() {
-			"0" => "k0",
-			"1" => "k1",
-			"2" => "k2",
-			"3" => "k3",
-			"4" => "k4",
-			"5" => "k5",
-			"6" => "k6",
-			"7" => "k7",
-			"8" => "k8",
-			"9" => "k9",
-			"+" => "kPlus",
-			"-" => "kMinus",
-			"*" => "kMultiply",
-			"/" => "kDivide",
-			"." => "kPoint",
-			"," => "kComma",
-			"=" => "kEqual",
+		let text = text.or(match key {
+			Key::Character(character) => Some(character.as_str()),
+			_ => None,
+		})?;
+
+		// Keys Neovim has names for are handled above; any other control character has no notation.
+		if text.chars().any(char::is_control) {
+			return None;
+		}
+		Some(Self::notation(text, false, modifiers))
+	}
+
+	/// Writes `key` with its modifiers. Shift is only written for special keys and for Ctrl with a letter: otherwise the
+	/// shifted character says it already (`A`, `$`), and Neovim reads e.g. `<M-S-a>` as `<M-A>`.
+	fn notation(key: &str, special: bool, modifiers: ModifiersState) -> String {
+		let letter = key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic();
+		// Neovim always uses uppercase for shifted letters, which winit doesn't always report.
+		let key = if modifiers.shift_key() && letter { key.to_ascii_uppercase() } else { key.to_owned() };
+
+		let mut prefix = String::new();
+		if modifiers.shift_key() && (special || (modifiers.control_key() && letter)) {
+			prefix.push_str("S-");
+		}
+		if modifiers.control_key() {
+			prefix.push_str("C-");
+		}
+		if modifiers.alt_key() {
+			prefix.push_str("M-");
+		}
+		if modifiers.super_key() {
+			prefix.push_str("D-");
+		}
+
+		match (prefix.is_empty() && !special, key.as_str()) {
+			// A literal "<" would start a key name.
+			(true, _) => key.replace('<', "<lt>"),
+			(false, "<") => format!("<{prefix}lt>"),
+			(false, _) => format!("<{prefix}{key}>"),
+		}
+	}
+
+	/// Neovim's name for keys that aren't typed as text.
+	fn special_key(key: &Key, text: Option<&str>, location: KeyLocation) -> Option<&'static str> {
+		if location == KeyLocation::Numpad
+			&& let Some(name) = Self::keypad_key(key)
+		{
+			return Some(name);
+		}
+
+		let Key::Named(key) = key else { return None };
+		let name = match key {
+			NamedKey::Enter => "CR",
+			NamedKey::Escape => "Esc",
+			NamedKey::Backspace => "BS",
+			NamedKey::Delete => "Del",
+			NamedKey::Tab => "Tab",
+			// Space can finish a dead key, producing its character instead.
+			NamedKey::Space if matches!(text, None | Some(" ")) => "Space",
+			NamedKey::ArrowUp => "Up",
+			NamedKey::ArrowDown => "Down",
+			NamedKey::ArrowLeft => "Left",
+			NamedKey::ArrowRight => "Right",
+			NamedKey::Home => "Home",
+			NamedKey::End => "End",
+			NamedKey::PageUp => "PageUp",
+			NamedKey::PageDown => "PageDown",
+			NamedKey::Insert => "Insert",
+			NamedKey::Help => "Help",
+			NamedKey::Undo => "Undo",
+			NamedKey::Find => "Find",
+			NamedKey::Select => "Select",
+			_ => return Self::function_key(key),
+		};
+		Some(name)
+	}
+
+	/// Keypad keys: digits and operators with NumLock on, navigation keys with it off.
+	fn keypad_key(key: &Key) -> Option<&'static str> {
+		let name = match key {
+			Key::Character(character) => match character.as_str() {
+				"0" => "k0",
+				"1" => "k1",
+				"2" => "k2",
+				"3" => "k3",
+				"4" => "k4",
+				"5" => "k5",
+				"6" => "k6",
+				"7" => "k7",
+				"8" => "k8",
+				"9" => "k9",
+				"+" => "kPlus",
+				"-" => "kMinus",
+				"*" => "kMultiply",
+				"/" => "kDivide",
+				"." => "kPoint",
+				"," => "kComma",
+				"=" => "kEqual",
+				_ => return None,
+			},
+			Key::Named(key) => match key {
+				NamedKey::Enter => "kEnter",
+				NamedKey::Home => "kHome",
+				NamedKey::End => "kEnd",
+				NamedKey::PageUp => "kPageUp",
+				NamedKey::PageDown => "kPageDown",
+				NamedKey::ArrowUp => "kUp",
+				NamedKey::ArrowDown => "kDown",
+				NamedKey::ArrowLeft => "kLeft",
+				NamedKey::ArrowRight => "kRight",
+				NamedKey::Insert => "kInsert",
+				NamedKey::Delete => "kDel",
+				// The middle key (5) with NumLock off.
+				NamedKey::Clear => "kOrigin",
+				_ => return None,
+			},
 			_ => return None,
-		},
-		Key::Named(key) => match key {
-			NamedKey::Enter => "kEnter",
-			NamedKey::Home => "kHome",
-			NamedKey::End => "kEnd",
-			NamedKey::PageUp => "kPageUp",
-			NamedKey::PageDown => "kPageDown",
-			NamedKey::ArrowUp => "kUp",
-			NamedKey::ArrowDown => "kDown",
-			NamedKey::ArrowLeft => "kLeft",
-			NamedKey::ArrowRight => "kRight",
-			NamedKey::Insert => "kInsert",
-			NamedKey::Delete => "kDel",
-			// The middle key (5) with NumLock off.
-			NamedKey::Clear => "kOrigin",
-			_ => return None,
-		},
-		_ => return None,
-	};
-	Some(name)
-}
+		};
+		Some(name)
+	}
 
-/// F1 to F35, all that winit reports.
-fn function_key(key: &NamedKey) -> Option<&'static str> {
-	match key {
-		NamedKey::F1 => Some("F1"),
-		NamedKey::F2 => Some("F2"),
-		NamedKey::F3 => Some("F3"),
-		NamedKey::F4 => Some("F4"),
-		NamedKey::F5 => Some("F5"),
-		NamedKey::F6 => Some("F6"),
-		NamedKey::F7 => Some("F7"),
-		NamedKey::F8 => Some("F8"),
-		NamedKey::F9 => Some("F9"),
-		NamedKey::F10 => Some("F10"),
-		NamedKey::F11 => Some("F11"),
-		NamedKey::F12 => Some("F12"),
-		NamedKey::F13 => Some("F13"),
-		NamedKey::F14 => Some("F14"),
-		NamedKey::F15 => Some("F15"),
-		NamedKey::F16 => Some("F16"),
-		NamedKey::F17 => Some("F17"),
-		NamedKey::F18 => Some("F18"),
-		NamedKey::F19 => Some("F19"),
-		NamedKey::F20 => Some("F20"),
-		NamedKey::F21 => Some("F21"),
-		NamedKey::F22 => Some("F22"),
-		NamedKey::F23 => Some("F23"),
-		NamedKey::F24 => Some("F24"),
-		NamedKey::F25 => Some("F25"),
-		NamedKey::F26 => Some("F26"),
-		NamedKey::F27 => Some("F27"),
-		NamedKey::F28 => Some("F28"),
-		NamedKey::F29 => Some("F29"),
-		NamedKey::F30 => Some("F30"),
-		NamedKey::F31 => Some("F31"),
-		NamedKey::F32 => Some("F32"),
-		NamedKey::F33 => Some("F33"),
-		NamedKey::F34 => Some("F34"),
-		NamedKey::F35 => Some("F35"),
-		_ => None,
+	/// F1 to F35, all that winit reports.
+	fn function_key(key: &NamedKey) -> Option<&'static str> {
+		match key {
+			NamedKey::F1 => Some("F1"),
+			NamedKey::F2 => Some("F2"),
+			NamedKey::F3 => Some("F3"),
+			NamedKey::F4 => Some("F4"),
+			NamedKey::F5 => Some("F5"),
+			NamedKey::F6 => Some("F6"),
+			NamedKey::F7 => Some("F7"),
+			NamedKey::F8 => Some("F8"),
+			NamedKey::F9 => Some("F9"),
+			NamedKey::F10 => Some("F10"),
+			NamedKey::F11 => Some("F11"),
+			NamedKey::F12 => Some("F12"),
+			NamedKey::F13 => Some("F13"),
+			NamedKey::F14 => Some("F14"),
+			NamedKey::F15 => Some("F15"),
+			NamedKey::F16 => Some("F16"),
+			NamedKey::F17 => Some("F17"),
+			NamedKey::F18 => Some("F18"),
+			NamedKey::F19 => Some("F19"),
+			NamedKey::F20 => Some("F20"),
+			NamedKey::F21 => Some("F21"),
+			NamedKey::F22 => Some("F22"),
+			NamedKey::F23 => Some("F23"),
+			NamedKey::F24 => Some("F24"),
+			NamedKey::F25 => Some("F25"),
+			NamedKey::F26 => Some("F26"),
+			NamedKey::F27 => Some("F27"),
+			NamedKey::F28 => Some("F28"),
+			NamedKey::F29 => Some("F29"),
+			NamedKey::F30 => Some("F30"),
+			NamedKey::F31 => Some("F31"),
+			NamedKey::F32 => Some("F32"),
+			NamedKey::F33 => Some("F33"),
+			NamedKey::F34 => Some("F34"),
+			NamedKey::F35 => Some("F35"),
+			_ => None,
+		}
 	}
 }
 
@@ -182,7 +253,7 @@ fn function_key(key: &NamedKey) -> Option<&'static str> {
 mod tests {
 	use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 
-	use super::{committed_text, neovim_keys};
+	use super::Input;
 
 	const NONE: ModifiersState = ModifiersState::empty();
 	const SHIFT: ModifiersState = ModifiersState::SHIFT;
@@ -192,15 +263,15 @@ mod tests {
 
 	/// A key that types `text`, like winit reports it.
 	fn text(text: &str, modifiers: ModifiersState) -> Option<String> {
-		neovim_keys(&Key::Character(text.into()), Some(text), KeyLocation::Standard, modifiers)
+		Input::neovim_keys(&Key::Character(text.into()), Some(text), KeyLocation::Standard, modifiers)
 	}
 
 	fn named(key: NamedKey, text: Option<&str>, modifiers: ModifiersState) -> Option<String> {
-		neovim_keys(&Key::Named(key), text, KeyLocation::Standard, modifiers)
+		Input::neovim_keys(&Key::Named(key), text, KeyLocation::Standard, modifiers)
 	}
 
 	fn keypad(key: Key, text: Option<&str>, modifiers: ModifiersState) -> Option<String> {
-		neovim_keys(&key, text, KeyLocation::Numpad, modifiers)
+		Input::neovim_keys(&key, text, KeyLocation::Numpad, modifiers)
 	}
 
 	#[test]
@@ -288,14 +359,14 @@ mod tests {
 	fn keys_without_notation() {
 		assert_eq!(named(NamedKey::Shift, None, SHIFT), None);
 		assert_eq!(named(NamedKey::Control, None, CTRL), None);
-		assert_eq!(neovim_keys(&Key::Dead(Some('´')), None, KeyLocation::Standard, NONE), None);
+		assert_eq!(Input::neovim_keys(&Key::Dead(Some('´')), None, KeyLocation::Standard, NONE), None);
 		assert_eq!(named(NamedKey::CapsLock, None, NONE), None);
 		assert_eq!(text("\u{1}", NONE), None);
 	}
 
 	#[test]
 	fn committed_text_is_typed_as_it_is() {
-		assert_eq!(committed_text("日本語"), "日本語");
-		assert_eq!(committed_text("<C-a>"), "<lt>C-a>");
+		assert_eq!(Input::committed_text("日本語"), "日本語");
+		assert_eq!(Input::committed_text("<C-a>"), "<lt>C-a>");
 	}
 }
