@@ -19,4 +19,3 @@ pub use notifications::*;
 pub use place::*;
 pub use requests::*;
 pub use settings::*;
-
