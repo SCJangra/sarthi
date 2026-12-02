@@ -10,12 +10,9 @@ use text::{Fonts, LineMetrics};
 use crate::animation::cursor::{CursorAnimation, cursor_rect};
 use crate::animation::scroll::{ScrollAnimations, SlidingRegion};
 use crate::color::{rgba, wgpu_color};
-use crate::quad::{
-	FrameQuads, Quad, QuadPipeline, area_shadow, cell_backgrounds, cell_decorations, cursor_quad, outline_quad,
-	padding_quads,
-};
+use crate::quad::{FrameQuads, Quad, QuadPipeline};
 use crate::shape::ShapePipeline;
-use crate::stencil;
+use crate::stencil::Stencil;
 use crate::text_pipeline::TextPipeline;
 use crate::{
 	Cursor, CursorShape, Decoration, Layer, Motion, Rect, RenderCell, RendererConfig, RendererError, TextStyle,
@@ -49,7 +46,7 @@ pub struct Renderer {
 	layer_quads: Vec<LayerQuads>,
 
 	/// The surface's stencil buffer (see [`crate::stencil`]), as large as the surface.
-	stencil: wgpu::TextureView,
+	stencil: Stencil,
 }
 
 impl Renderer {
@@ -154,7 +151,7 @@ impl Renderer {
 		let text = TextPipeline::new(&device, config.format);
 		let shape = ShapePipeline::new(&device, config.format);
 
-		let stencil = stencil::view(&device, config.width, config.height);
+		let stencil = Stencil::new(&device, config.width, config.height);
 		Ok(Self {
 			surface,
 			device,
@@ -181,7 +178,7 @@ impl Renderer {
 		self.config.width = width.max(1);
 		self.config.height = height.max(1);
 		self.surface.configure(&self.device, &self.config);
-		self.stencil = stencil::view(&self.device, self.config.width, self.config.height);
+		self.stencil = Stencil::new(&self.device, self.config.width, self.config.height);
 	}
 
 	/// Sets the color the window is cleared to, as `0xRRGGBB` in sRGB (the format Neovim uses).
@@ -312,7 +309,7 @@ impl Renderer {
 						store: wgpu::StoreOp::Store,
 					},
 				})],
-				depth_stencil_attachment: Some(stencil::attachment(&self.stencil)),
+				depth_stencil_attachment: Some(self.stencil.attachment()),
 				occlusion_query_set: None,
 				timestamp_writes: None,
 				multiview_mask: None,
@@ -528,13 +525,13 @@ fn layer_quads(
 	let around = frame.quads.len();
 	if piece.kind == PieceKind::Layer {
 		if let Some(layer_shadow) = &layer.shadow {
-			area_shadow(frame, layer_shadow, srgb);
+			frame.area_shadow(layer_shadow, srgb);
 		}
-		padding_quads(&mut frame.quads, layer, srgb);
+		Quad::padding_quads(&mut frame.quads, layer, srgb);
 		if let Some(outline) = layer.outline {
 			frame
 				.quads
-				.push(outline_quad(layer.outer_rect(), outline, layer.corner_radius, srgb));
+				.push(Quad::outline_quad(layer.outer_rect(), outline, layer.corner_radius, srgb));
 		}
 	}
 
@@ -542,12 +539,12 @@ fn layer_quads(
 	let start = quads.len();
 	// The shape of a cursor on its way stands in for its background or bar.
 	if !moving {
-		cell_backgrounds(quads, layer, srgb);
+		Quad::cell_backgrounds(quads, layer, srgb);
 	}
 	let middle = quads.len();
-	cell_decorations(quads, layer, lines, srgb, |row| text.ink(piece, row));
+	Quad::cell_decorations(quads, layer, lines, srgb, |row| text.ink(piece, row));
 	if piece.kind == PieceKind::Cursor && !moving {
-		cursor_quad(quads, layer, lines.thickness, srgb);
+		Quad::cursor_quad(quads, layer, lines.thickness, srgb);
 	}
 
 	for quad in &mut quads[start..] {
@@ -594,7 +591,7 @@ fn draw_layers(
 		let Rect { x, y, width, height } = layer.clip;
 		pass.set_scissor_rect(x, y, width, height);
 		quads.render(pass, layer.under_text.clone());
-		pass.set_stencil_reference(stencil::reference(index));
+		pass.set_stencil_reference(Stencil::reference(index));
 		quads.render_mask(pass, layer.mask.clone());
 		text.render(pass, index);
 		quads.render(pass, layer.over_text.clone());
@@ -611,6 +608,7 @@ mod tests {
 	use crate::animation::scroll::ScrollAnimations;
 	use crate::quad::{FrameQuads, QuadPipeline};
 	use crate::shape::ShapePipeline;
+	use crate::stencil::Stencil;
 	use crate::text_pipeline::TextPipeline;
 	use text::{CellSize, FontId, Fonts};
 
@@ -712,7 +710,7 @@ mod tests {
 			pipeline.prepare(device, queue, width, height, &frame.quads, &frame.holes);
 
 			let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-			let stencil = crate::stencil::view(device, width, height);
+			let stencil = Stencil::new(device, width, height);
 			let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
 			{
 				let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -726,7 +724,7 @@ mod tests {
 							store: wgpu::StoreOp::Store,
 						},
 					})],
-					depth_stencil_attachment: Some(crate::stencil::attachment(&stencil)),
+					depth_stencil_attachment: Some(stencil.attachment()),
 					occlusion_query_set: None,
 					timestamp_writes: None,
 					multiview_mask: None,

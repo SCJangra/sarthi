@@ -12,9 +12,10 @@ use rustc_hash::FxHashMap;
 use text::{Cell, CellSize, FontId, Fonts, Glyph, LineMetrics, Rasterizer, Shaper};
 
 use crate::color::rgba;
-use crate::quad::underline_band;
+use crate::quad::Quad;
 use crate::renderer::{Piece, PieceKind};
-use crate::{Layer, RenderCell, stencil};
+use crate::stencil::Stencil;
+use crate::{Layer, RenderCell};
 
 /// Draws the text of cell layers.
 pub(crate) struct TextPipeline {
@@ -141,7 +142,7 @@ impl TextPipeline {
 			}),
 			primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
 			// Cut to the layer's rounded corners (see `crate::stencil`).
-			depth_stencil: Some(stencil::tested()),
+			depth_stencil: Some(Stencil::tested()),
 			multisample: wgpu::MultisampleState::default(),
 			cache: None,
 			multiview_mask: None,
@@ -345,7 +346,7 @@ impl TextPipeline {
 			let Some(underline) = cells.get(glyph.col as usize).and_then(|cell| cell.decoration.underline) else {
 				continue;
 			};
-			let (band_top, band_bottom) = underline_band(underline, cell, lines);
+			let (band_top, band_bottom) = Quad::underline_band(underline, cell, lines);
 			let Some(image) = rasterizer.image(fonts, &glyph.key) else { continue };
 			let (width, height) = (image.width as usize, image.height as usize);
 			let (left, top) = (glyph.x.round() as i32 + image.left, glyph.y.round() as i32 - image.top);

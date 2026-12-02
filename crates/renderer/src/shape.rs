@@ -2,6 +2,8 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::stencil::Stencil;
+
 /// What [`ShapePipeline`] draws: see `shaders/shape.wgsl`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -77,7 +79,7 @@ impl ShapePipeline {
 				compilation_options: wgpu::PipelineCompilationOptions::default(),
 			}),
 			primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-			depth_stencil: Some(crate::stencil::ignored()),
+			depth_stencil: Some(Stencil::ignored()),
 			multisample: wgpu::MultisampleState::default(),
 			cache: None,
 			multiview_mask: None,
