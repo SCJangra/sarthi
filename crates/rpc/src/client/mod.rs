@@ -6,7 +6,7 @@ mod message;
 mod method;
 mod nvim;
 mod request;
-mod rpc_client;
+mod rpc;
 mod rpc_error;
 
 pub use error::*;
@@ -14,5 +14,5 @@ pub use message::*;
 pub use method::*;
 pub use nvim::*;
 pub use request::*;
-pub use rpc_client::*;
+pub use rpc::*;
 pub use rpc_error::*;
