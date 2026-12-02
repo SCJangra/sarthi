@@ -2,14 +2,19 @@
 
 mod atlas;
 mod glyph_instance;
+mod row;
+mod shaped;
+
+use atlas::{Atlas, Full};
+use glyph_instance::GlyphInstance;
+use row::Row;
+use shaped::Shaped;
 
 use std::collections::HashMap;
 use std::ops::Range;
 
-use atlas::{Atlas, Full};
-use glyph_instance::GlyphInstance;
 use rustc_hash::FxHashMap;
-use text::{Cell, CellSize, FontId, Fonts, Glyph, LineMetrics, Rasterizer, Shaper};
+use text::{Cell, CellSize, Fonts, Glyph, LineMetrics, Rasterizer, Shaper};
 
 use crate::quad::Quad;
 use crate::renderer::{Piece, PieceKind};
@@ -45,23 +50,6 @@ pub(crate) struct TextPipeline {
 
 	/// Shaped rows of each piece, by layer id and which part of the layer it is.
 	layers: HashMap<(u64, PieceKind), Shaped>,
-}
-
-/// The rows of a piece, and the fonts they were shaped with, as the set and its generation, so they're shaped again
-/// when the piece's fonts or their size change.
-#[derive(Default)]
-struct Shaped {
-	fonts: (FontId, u32),
-	rows: Vec<Row>,
-}
-
-/// One row of a cell layer: its cells as last drawn, their glyphs, and where underlines break around the text's ink,
-/// as sorted x ranges in pixels from the row's left.
-#[derive(Default)]
-struct Row {
-	cells: Vec<RenderCell>,
-	glyphs: Vec<Glyph>,
-	ink: Vec<Range<f32>>,
 }
 
 impl TextPipeline {
@@ -419,7 +407,7 @@ impl TextPipeline {
 #[cfg(test)]
 mod tests {
 	use arrayvec::ArrayString;
-	use text::{TextSize, UnderlineSize};
+	use text::{FontId, TextSize, UnderlineSize};
 
 	use super::*;
 	use crate::{Decoration, TextStyle, Underline};

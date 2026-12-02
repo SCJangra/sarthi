@@ -1,5 +1,11 @@
 //! The texture glyph images are packed into, so each is uploaded once and drawn from there.
 
+mod entry;
+mod full;
+
+pub(crate) use entry::Entry;
+pub(crate) use full::Full;
+
 use etagere::{BucketedAtlasAllocator, size2};
 use rustc_hash::FxHashMap;
 use text::{GlyphImage, GlyphKey};
@@ -17,26 +23,6 @@ pub(crate) struct Atlas {
 	/// Changes whenever the texture is replaced, so what was made with the old one is made again.
 	pub generation: u32,
 }
-
-/// Where a glyph's image is in the atlas, and how it's placed against the glyph's origin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Entry {
-	pub x: u32,
-	pub y: u32,
-	pub width: u32,
-	pub height: u32,
-
-	/// Pixels from the glyph's origin to the image's left edge, and up to its top edge.
-	pub left: i32,
-	pub top: i32,
-
-	/// Whether the image is in color, or a mask drawn in the text's color.
-	pub color: bool,
-}
-
-/// The atlas has no room left for an image until it's cleared.
-#[derive(Debug)]
-pub(crate) struct Full;
 
 impl Atlas {
 	/// Side of a new atlas, in pixels, which holds a few thousand glyphs of a usual size.

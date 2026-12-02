@@ -1,37 +1,22 @@
 //! Cursor animation: the cursor's corners move to its new place each on its own, the leading ones faster, so the
 //! cursor stretches towards where it goes and shrinks back as it arrives.
 
+mod corner;
+mod motion;
+
+use corner::Corner;
+pub use motion::CursorMotion;
+
 use std::time::{Duration, Instant};
 
 use crate::animation::{Approach, Easing, Motion};
 use crate::{BarOrientation, Cursor, CursorShape, Layer, Rect};
-
-/// How the cursor makes a move to a new place.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct CursorMotion {
-	/// How its corners move there.
-	pub motion: Motion,
-
-	/// How much the trailing corners lag behind the leading ones: from 0, where the cursor moves as it is, to 1, where
-	/// the leading corners are there at once.
-	pub trail: f32,
-}
 
 /// The cursor's corners on their way to where the cursor is.
 #[derive(Default)]
 pub(crate) struct CursorAnimation {
 	/// Top-left, top-right, bottom-right and bottom-left; none before the first cursor.
 	corners: Option<[Corner; 4]>,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct Corner {
-	/// Where the corner goes, in pixels from the window's top-left corner: x, y. In pixels, not cells, so the cursor can
-	/// move between layers with cells of different sizes.
-	target: [f32; 2],
-
-	/// How far it still is from there, in pixels, each moving towards 0.
-	offset: [Approach; 2],
 }
 
 impl CursorAnimation {
