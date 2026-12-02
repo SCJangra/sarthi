@@ -52,8 +52,8 @@ impl Session {
 			.build()?;
 
 		let nvim = Self::launch(nvim, args, env.as_deref()).map(|(nvim, messages)| {
-			let ctx = api::Ctx::new(nvim.handle(), proxy.clone());
-			thread::spawn(move || Self::forward(&messages, &proxy, &ctx, &pool));
+			let api = api::Api::new(nvim.handle(), proxy.clone());
+			thread::spawn(move || Self::forward(&messages, &proxy, &api, &pool));
 			nvim
 		});
 
@@ -267,16 +267,16 @@ impl Session {
 	fn forward(
 		messages: &Receiver<Message>,
 		main: &EventLoopProxy<AppEvent>,
-		ctx: &api::Ctx,
+		api: &api::Api,
 		pool: &rayon::ThreadPool,
 	) {
 		for message in messages.iter() {
 			match message {
-				Message::Notification(Notification::WinClosed(WinClosedArgs { win })) => ctx.forget(win),
+				Message::Notification(Notification::WinClosed(WinClosedArgs { win })) => api.forget(win),
 				Message::Notification(notification) => _ = main.send_event(AppEvent::Nvim(notification)),
 				Message::Request(request) => {
-					let ctx = ctx.clone();
-					pool.spawn(move || ctx.handle(request));
+					let api = api.clone();
+					pool.spawn(move || api.handle(request));
 				},
 			}
 		}
