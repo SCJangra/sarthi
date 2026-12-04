@@ -1,6 +1,7 @@
 //! The screen: Neovim's grids, where each is shown, and how floating and external windows look. From it come the layers
 //! to draw, stacked as Neovim's own compositor would, and what's under the mouse pointer.
 
+mod external_hit;
 mod grid_position;
 mod place;
 mod placed_panel;
@@ -8,6 +9,7 @@ mod placement;
 mod pointer;
 mod viewport;
 
+use external_hit::ExternalHit;
 pub use grid_position::GridPosition;
 pub use place::{Anchor, Place, Relative};
 pub(crate) use placed_panel::PlacedPanel;
@@ -318,9 +320,13 @@ impl Screen {
 	/// The grid shown at `x`, `y` in pixels from the window's top-left corner, and the cell of it there. It's the
 	/// topmost grid there that takes the mouse, so not a float made with `mouse = false` (`:help ui-multigrid`).
 	pub fn grid_at(&self, x: f64, y: f64) -> Option<GridPosition> {
-		if let Some(grid) = self.external_at(x, y) {
-			let (row, col) = self.grid_cell(grid, x, y)?;
-			return Some(GridPosition { grid, row: row as u32, col: col as u32 });
+		match self.external_at(x, y) {
+			Some(ExternalHit::Window(grid)) => {
+				let (row, col) = self.grid_cell(grid, x, y)?;
+				return Some(GridPosition { grid, row: row as u32, col: col as u32 });
+			},
+			Some(ExternalHit::Panel) => return None,
+			None => (),
 		}
 		let (row, col) = self.screen_cell(x, y)?;
 		self.grid_at_cell(row, col)
@@ -609,15 +615,26 @@ impl Screen {
 		placed.into_iter().find(|(slot, _)| **slot == win).map(|(_, corner)| corner)
 	}
 
-	/// The layer that draws panel `id`'s frame, with its shadow, if the panel's shown.
-	fn panel_layer(&self, id: PanelId) -> Option<Layer> {
+	/// Panel `id`'s outer box, its frame included, in pixels, if it's shown.
+	fn panel_box(&self, id: PanelId) -> Option<Rect<u32>> {
 		let PlacedPanel { place, panel } = self.panels.get(&id)?;
 		let (size_of, scale) = (|win: &Window| self.slot_size(*win), self.decorations.scale());
 		if !panel.is_shown(&size_of) {
 			return None;
 		}
 
-		let corner = self.place_box(*place, panel.size(&size_of, scale), 0);
+		let size = panel.size(&size_of, scale);
+		let [x, y] = self.place_box(*place, size, 0);
+		Some(Rect::new(x, y, size[0], size[1]))
+	}
+
+	/// The layer that draws panel `id`'s frame, with its shadow, if the panel's shown.
+	fn panel_layer(&self, id: PanelId) -> Option<Layer> {
+		let outer = self.panel_box(id)?;
+		let PlacedPanel { panel, .. } = self.panels.get(&id)?;
+		let (size_of, scale) = (|win: &Window| self.slot_size(*win), self.decorations.scale());
+
+		let corner = [outer.x, outer.y];
 		// Counted down from the last id, away from the grids' handles, which identify their layers.
 		let mut layer = panel.layer(u64::MAX - id.0, corner, &size_of, scale);
 		let style = panel.style();
@@ -699,13 +716,29 @@ impl Screen {
 	}
 
 	/// The topmost external window at `x`, `y` in pixels, by its grid.
-	fn external_at(&self, x: f64, y: f64) -> Option<Grid> {
-		self.stacked().into_iter().rev().find_map(|(id, placement)| {
+	fn external_at(&self, x: f64, y: f64) -> Option<ExternalHit> {
+		let placed = self.stacked();
+		// Each panel is drawn right under the first of its windows, so from the top it's met right after that one.
+		let mut first_slots: HashMap<PanelId, Grid> = HashMap::new();
+		for (id, placement) in &placed {
+			if let Placement::External { win, .. } = placement
+				&& let Some(panel) = self.slots.get(win)
+			{
+				first_slots.entry(*panel).or_insert(*id);
+			}
+		}
+		let inside = |rect: Rect<u32>| {
+			(f64::from(rect.x)..f64::from(rect.right())).contains(&x)
+				&& (f64::from(rect.y)..f64::from(rect.bottom())).contains(&y)
+		};
+
+		placed.into_iter().rev().find_map(|(id, placement)| {
 			let Placement::External { win, .. } = placement else { return None };
-			let rect = self.external_rect(id, *win);
-			let inside = (f64::from(rect.x)..f64::from(rect.right())).contains(&x)
-				&& (f64::from(rect.y)..f64::from(rect.bottom())).contains(&y);
-			inside.then_some(id)
+			if inside(self.external_rect(id, *win)) {
+				return Some(ExternalHit::Window(id));
+			}
+			let panel = self.slots.get(win).filter(|panel| first_slots.get(panel) == Some(&id))?;
+			inside(self.panel_box(*panel)?).then_some(ExternalHit::Panel)
 		})
 	}
 
@@ -1882,5 +1915,37 @@ mod tests {
 		let empty = Panel::new(Direction::Column, 0.0, Align::Start, Vec::new(), FrameStyle::default());
 		editor.set_panel(PanelId(1), Place::Center, empty);
 		assert!(!ids(&editor.refresh().expect("placed")).contains(&PANEL_1));
+	}
+
+	#[test]
+	fn a_panel_takes_the_mouse_between_its_windows() {
+		let mut editor = screen();
+		// Under it, window 2 on the screen's cells and an external window 6 shown before it, both at its top-left.
+		let events =
+			vec![win_pos(2, 0, 0), viewport(6, 10, 0), resize(6, 1, 1), external(6), RedrawNotification::MouseOn];
+		flush(&mut editor, events);
+		editor.set_external_place(win_of(6), at_cell(1.0, 1.0));
+		panel_of_two(&mut editor, at_cell(1.0, 1.0));
+		let _ = editor.refresh();
+		let grid_at = |x, y| editor.grid_at(x, y).map(|hit| (hit.grid, hit.row, hit.col));
+
+		// In its padding, in the gap between its windows, and beside the narrower one: nothing, and an arrow.
+		for (x, y) in [(9.0, 17.0), (12.0, 35.0), (12.0, 20.0)] {
+			assert_eq!((grid_at(x, y), editor.pointer_at(x, y)), (None, Pointer::Arrow), "at {x}, {y}");
+		}
+
+		// Its windows take it as usual.
+		assert_eq!(grid_at(19.0, 20.0), Some((Grid(4), 0, 0)));
+		assert_eq!(grid_at(10.0 + 17.0, 36.0), Some((Grid(5), 0, 2)));
+		assert_eq!(editor.pointer_at(19.0, 20.0), Pointer::Text);
+
+		// Outside it, what's under it does.
+		assert_eq!(grid_at(1.0, 1.0), Some((Grid(2), 0, 0)));
+
+		// An external window shown after it is over it, and takes it there.
+		flush(&mut editor, vec![viewport(7, 10, 0), resize(7, 1, 1), external(7)]);
+		editor.set_external_place(win_of(7), at_cell(1.0, 1.0));
+		let _ = editor.refresh();
+		assert_eq!(editor.grid_at(9.0, 17.0).map(|hit| hit.grid), Some(Grid(7)));
 	}
 }
