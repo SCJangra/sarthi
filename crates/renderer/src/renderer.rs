@@ -752,6 +752,29 @@ mod tests {
 	}
 
 	#[test]
+	fn gpu_a_layer_without_cells_draws_its_frame() {
+		// No cells, with padding over a cell's room right of and below its corner at column 3, like a panel's: all of it
+		// in the window's green, with a red outline around it.
+		let white = cell(1, " ", 0xFFFFFF);
+		let outline = Some(crate::Outline { width: 1.0, color: 0xFF0000 });
+		let padding = crate::Edges { top: 2, right: CELL.width + 2, bottom: CELL.height + 2, left: 2 };
+		let (x, padding_background) = (3 * CELL.width, (0x00FF00, 0));
+		let layer = Layer { x, width: 0, height: 0, cells: Vec::new(), padding, padding_background, outline, ..white };
+
+		let Some((pixels, cell)) = drawn(&[layer], None) else {
+			eprintln!("skipped: no GPU adapter");
+			return;
+		};
+
+		let at = |x: u32| pixels[(9 * WIDTH + x) as usize];
+		let left = 3 * cell.width;
+		let (green, red, black) = ([0, 255, 0, 255], [255, 0, 0, 255], [0, 0, 0, 255]);
+		assert_eq!((at(left - 2), at(left), at(left + cell.width + 1)), (green, green, green));
+		assert_eq!((at(left - 3), at(left + cell.width + 2)), (red, red));
+		assert_eq!((at(left - 4), at(left + cell.width + 3)), (black, black));
+	}
+
+	#[test]
 	fn the_cursor_is_drawn_over_every_layer() {
 		let lower = with_cursor(cell(1, "a", 0x000000), crate::CursorShape::Block);
 		let scrolls = ScrollAnimations::new(RendererConfig::default().scroll);

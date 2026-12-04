@@ -15,7 +15,7 @@ pub(crate) use placement::Placement;
 pub use pointer::Pointer;
 pub(crate) use viewport::Viewport;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use renderer::{Decoration, Edges, Layer, LayerShadow, Rect, RenderCell, Scroll};
 use rpc::neovim::{CellText, Grid, GridCell as NvimGridCell, WinViewportEvent, Window};
@@ -268,6 +268,7 @@ impl Screen {
 		let under_windows: Vec<Rect<u32>> = tiled.iter().chain(&messages).copied().collect();
 
 		let mut layers = Vec::with_capacity(placed.len() + 2);
+		let mut panels_drawn = HashSet::new();
 		if self.grids.contains_key(&Grid::GLOBAL) {
 			layers.push(see_through(layer(Grid::GLOBAL, 0, 0), (0, 0), &under_windows));
 		}
@@ -293,6 +294,12 @@ impl Screen {
 					layers.push(see_through(layer, (*row, 0), &[]));
 				},
 				Placement::External { win, .. } => {
+					// A panel goes right under the first of its windows, so all of them are over it.
+					if let Some(&panel) = self.slots.get(win)
+						&& panels_drawn.insert(panel)
+					{
+						layers.extend(self.panel_layer(panel));
+					}
 					let mut layer = layer(id, 0, 0);
 					self.frame_external(&mut layer, highlights, id, *win, shadows.remove(&id));
 					layers.push(layer);
@@ -600,6 +607,25 @@ impl Screen {
 		let corner = self.place_box(*place, panel.size(&size_of, scale), depth);
 		let placed = panel.place(corner, &size_of, scale);
 		placed.into_iter().find(|(slot, _)| **slot == win).map(|(_, corner)| corner)
+	}
+
+	/// The layer that draws panel `id`'s frame, with its shadow, if the panel's shown.
+	fn panel_layer(&self, id: PanelId) -> Option<Layer> {
+		let PlacedPanel { place, panel } = self.panels.get(&id)?;
+		let (size_of, scale) = (|win: &Window| self.slot_size(*win), self.decorations.scale());
+		if !panel.is_shown(&size_of) {
+			return None;
+		}
+
+		let corner = self.place_box(*place, panel.size(&size_of, scale), 0);
+		// Counted down from the last id, away from the grids' handles, which identify their layers.
+		let mut layer = panel.layer(u64::MAX - id.0, corner, &size_of, scale);
+		let style = panel.style();
+		layer.shadow = style.shadow(scale).map(|shadow| {
+			let area = style.shadow_area(panel.content_box(corner, &size_of, scale), scale);
+			LayerShadow { shadow, area: vec![area], radius: style.shadow_radius(scale) }
+		});
+		Some(layer)
 	}
 
 	/// The size of external window `win` with its frame, in pixels, as a panel lays it out, if it's shown.
@@ -1759,5 +1785,102 @@ mod tests {
 		editor.set_scale(2.0);
 		let redraw = editor.refresh().expect("scaled");
 		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((8 + 4 + 8, 16 + 4), (8 + 4, 16 + 4 + 16 + 4)));
+	}
+
+	/// The id of panel 1's layer.
+	const PANEL_1: u64 = u64::MAX - 1;
+
+	fn ids(redraw: &Redraw) -> Vec<u64> {
+		redraw.layers.iter().map(|layer| layer.id).collect()
+	}
+
+	#[test]
+	fn a_panel_is_drawn_as_a_frame_like_a_windows() {
+		let mut editor = screen();
+		panel_of_two(&mut editor, at_cell(1.0, 1.0));
+		let shadow = Shadow { blur: 4.0, offset: [0.0, 2.0], color: 0, opacity: 0.5 };
+		let style = FrameStyle {
+			shadow: Some(shadow),
+			outline: Some(renderer::Outline { width: 1.0, color: 0x00FF00 }),
+			corners: Some(3.0),
+			padding: Some(Edges::all(2.0)),
+			background: 0x252526,
+			blend: 10,
+		};
+		let children = vec![Node::Leaf(win_of(4)), Node::Leaf(win_of(5))];
+		editor.set_panel(
+			PanelId(1),
+			at_cell(1.0, 1.0),
+			Panel::new(Direction::Column, 2.0, Align::End, children, style),
+		);
+
+		// A window framed the same way, to compare.
+		flush(&mut editor, vec![viewport(6, 10, 0), resize(6, 1, 1), external(6)]);
+		let outline = OutlineStyle { width: 1.0, highlight: String::from("FloatBorder"), color: Some(0x00FF00) };
+		let window = FloatStyle {
+			outline: Some(outline),
+			corners: Some(3.0),
+			padding: Some(Edges::all(2.0)),
+			background: Some(0x252526),
+			blend: 10,
+			..FloatStyle::default()
+		};
+		editor.set_float_style(win_of(6), window);
+
+		let redraw = editor.refresh().expect("placed");
+		let layer_of = |id| redraw.layers.iter().find(|layer: &&Layer| layer.id == id).expect("it's drawn");
+		let (panel, window) = (layer_of(PANEL_1), layer_of(6));
+
+		// At (8, 16) with a 3 pixel frame, its content box 24×34 at (11, 19), which its padding covers too.
+		assert_eq!((panel.x, panel.y, panel.width, panel.height), (11, 19, 0, 0));
+		assert_eq!(panel.padding, Edges { top: 2, right: 24 + 2, bottom: 34 + 2, left: 2 });
+		assert!(panel.cells.is_empty());
+		assert_eq!((panel.outline, panel.corner_radius), (window.outline, window.corner_radius));
+		assert_eq!(panel.padding_background, window.padding_background);
+		assert_eq!((panel.padding.top, panel.padding.left), (window.padding.top, window.padding.left));
+
+		// Its shadow is cast by its outer box, around its outline.
+		let shadow = panel.shadow.as_ref().expect("it has one");
+		assert_eq!((shadow.area.clone(), shadow.radius), (vec![renderer::Rect::new(8, 16, 30, 40)], 4.0));
+	}
+
+	#[test]
+	fn a_panel_is_drawn_right_under_its_first_window() {
+		let mut editor = screen();
+
+		// An unrelated external window shown first stays under the panel, and its windows over it.
+		flush(&mut editor, vec![viewport(6, 10, 0), resize(6, 1, 1), external(6)]);
+		panel_of_two(&mut editor, at_cell(1.0, 1.0));
+		let redraw = editor.refresh().expect("placed");
+		let drawn = ids(&redraw);
+		assert_eq!(drawn[drawn.len() - 4..], [6, PANEL_1, 4, 5]);
+
+		// One shown after stays over them.
+		let redraw = flush(&mut editor, vec![viewport(7, 10, 0), resize(7, 1, 1), external(7)]);
+		assert_eq!(ids(&redraw)[ids(&redraw).len() - 4..], [PANEL_1, 4, 5, 7]);
+
+		// Windows shown after their panel was opened are over it all the same.
+		let children = vec![Node::Leaf(win_of(8)), Node::Leaf(win_of(9))];
+		let panel = Panel::new(Direction::Row, 0.0, Align::Start, children, FrameStyle::default());
+		editor.set_panel(PanelId(2), Place::Center, panel);
+		let events =
+			vec![viewport(8, 10, 0), resize(8, 1, 1), external(8), viewport(9, 10, 0), resize(9, 1, 1), external(9)];
+		let redraw = flush(&mut editor, events);
+		assert_eq!(ids(&redraw)[ids(&redraw).len() - 3..], [u64::MAX - 2, 8, 9]);
+	}
+
+	#[test]
+	fn a_panel_without_a_shown_window_isnt_drawn() {
+		let mut editor = screen();
+		let _ = editor.refresh();
+
+		let panel =
+			Panel::new(Direction::Column, 0.0, Align::Start, vec![Node::Leaf(win_of(4))], FrameStyle::default());
+		editor.set_panel(PanelId(1), Place::Center, panel);
+		assert!(!ids(&editor.refresh().expect("placed")).contains(&PANEL_1));
+
+		let empty = Panel::new(Direction::Column, 0.0, Align::Start, Vec::new(), FrameStyle::default());
+		editor.set_panel(PanelId(1), Place::Center, empty);
+		assert!(!ids(&editor.refresh().expect("placed")).contains(&PANEL_1));
 	}
 }
