@@ -3,8 +3,7 @@
 //!
 #![doc = include_str!("doc/settings.md")]
 //!
-//! Each section is a plain struct: its doc comments, types and defaults (`#[default(…)]`) are what the help file
-//! (`:help sarthi`) and the Lua types say about it, through its schema ([`JsonSchema`]).
+//! Each section is a plain struct, documented by its doc comments, types and defaults (`#[default(…)]`).
 
 mod animation;
 mod background;
@@ -33,7 +32,6 @@ use number_or_false::NumberOrFalse;
 pub use outline::*;
 pub use padding::*;
 pub use rounded_corners::*;
-use schemars::JsonSchema;
 pub use scroll_animation::*;
 use serde::{Deserialize, Serialize};
 pub use shadow::*;
@@ -44,8 +42,8 @@ pub use window::*;
 
 use crate::utils::validation::{check, numbered};
 
-/// The settings `require('sarthi').setup()` takes, a section each, in the order the help file lists them.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+/// The settings `require('sarthi').setup()` takes, a section each.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
 	/// Neovim's windows: how their text scrolls and what's drawn around them. Each window can have its own values in

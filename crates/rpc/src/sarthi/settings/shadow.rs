@@ -1,13 +1,12 @@
 //! The shadow under floating and external windows.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
 use super::Filetypes;
 
 /// The shadow under floating and external windows, in logical pixels.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShadowSettings {
 	/// Whether windows cast one.
@@ -32,7 +31,7 @@ pub struct ShadowSettings {
 }
 
 /// A window's own `shadow` values (see [`ShadowSettings`]).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShadowOptions {
 	/// Whether it casts one.

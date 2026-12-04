@@ -1,3 +1,0 @@
-[alias]
-# `cargo xtask docs`: writes runtime/doc/sarthi.txt (see crates/xtask).
-xtask = "run --quiet --package xtask --"

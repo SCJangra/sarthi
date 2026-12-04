@@ -1,6 +1,5 @@
 //! Filetypes as glob patterns, which a setting leaves out.
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 /// Filetypes a setting excludes, as glob patterns, e.g. `{ 'help', 'cmp_*' }`: compiled as the settings are decoded, so
@@ -40,21 +39,5 @@ impl<'de> Deserialize<'de> for Filetypes {
 impl Serialize for Filetypes {
 	fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
 		serializer.collect_seq(self.0.iter().map(glob::Pattern::as_str))
-	}
-}
-
-/// A list of glob patterns, as Lua gives them.
-impl JsonSchema for Filetypes {
-	/// Written where it's used: it's short.
-	fn inline_schema() -> bool {
-		true
-	}
-
-	fn schema_name() -> std::borrow::Cow<'static, str> {
-		"Filetypes".into()
-	}
-
-	fn json_schema(_: &mut SchemaGenerator) -> Schema {
-		json_schema!({ "type": "array", "items": { "type": "string" } })
 	}
 }

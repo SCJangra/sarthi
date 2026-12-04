@@ -1,20 +1,17 @@
 //! Fonts: the main one from `guifont`, and an external window's own, as `require('sarthi').api` takes it in
 //! `sarthi.font`.
 
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// The fonts an external window's text is drawn with (`sarthi.font`). Either left out is `guifont`'s. The window is as
 /// many of its own cells as its config says.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Font {
 	/// Families in order: the first draws all text it has the characters for. `guifont`'s if left out.
-	#[schemars(with = "Vec<String>")]
 	pub family: FontFamily,
 
 	/// In points, like `guifont`'s `:h`; `guifont`'s size if left out.
-	#[schemars(with = "f32")]
 	pub size: FontSize,
 }
 

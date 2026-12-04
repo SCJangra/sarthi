@@ -1,6 +1,5 @@
 //! A range of numbers that an override applies to.
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use crate::utils::validation::check;
@@ -105,23 +104,5 @@ impl Serialize for Span {
 			map.serialize_entry(key, &bound)?;
 		}
 		map.end()
-	}
-}
-
-/// A number, or a table of `min` and `max`, as Lua gives them.
-impl JsonSchema for Span {
-	/// Written where it's used: it's short.
-	fn inline_schema() -> bool {
-		true
-	}
-
-	fn schema_name() -> std::borrow::Cow<'static, str> {
-		"Span".into()
-	}
-
-	fn json_schema(_: &mut SchemaGenerator) -> Schema {
-		let count = json_schema!({ "type": "integer", "minimum": 0 });
-		let bounds = json_schema!({ "type": "object", "properties": { "min": count, "max": count } });
-		json_schema!({ "anyOf": [count, bounds], "x-lua-type": "integer|{ min: integer?, max: integer? }" })
 	}
 }

@@ -1,6 +1,5 @@
 //! Rounded corners of external windows.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
@@ -11,7 +10,7 @@ use super::Filetypes;
 /// Not of floating windows, whose text would be cut by them. The outline follows them. For windows whose `w:sarthi` is
 /// `managed`, e.g. opened with the [window functions](#sarthi.api); others have them only if their `w:sarthi` turns
 /// them on.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoundedCornerSettings {
 	/// Whether windows have them. Off by default: a window's text in its corner cells isn't cut to them.
@@ -27,7 +26,7 @@ pub struct RoundedCornerSettings {
 }
 
 /// A window's own `rounded_corners` values (see [`RoundedCornerSettings`]).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RoundedCornerOptions {
 	/// Whether it has them.

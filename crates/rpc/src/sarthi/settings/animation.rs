@@ -1,12 +1,11 @@
 //! An animation's curve.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
 /// An animation's curve, e.g. `{ type = "spring", stiffness = 400, damping = 32 }`. Durations are in milliseconds; a
 /// value left out has its default.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Animation {
 	/// No animation: it's in its new place at once.

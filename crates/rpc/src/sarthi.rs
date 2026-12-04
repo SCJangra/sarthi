@@ -1,6 +1,6 @@
 //! sarthi's own API, between sarthi and its Lua: the requests and notifications the Lua sends, and the Lua itself
 //!
-//! What the help file (`:help sarthi`) says about Sarthi first:
+//! What Sarthi is, first:
 //!
 #![doc = include_str!("sarthi/doc/intro.md")]
 

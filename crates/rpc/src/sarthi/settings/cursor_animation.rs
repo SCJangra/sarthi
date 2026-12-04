@@ -1,6 +1,5 @@
 //! How the cursor moves to a new place.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
@@ -8,7 +7,7 @@ use super::{Animation, Mode, Modes, Span};
 
 /// How the cursor moves to a new place: its corners each on their way, the leading ones faster, so it stretches
 /// towards where it goes and shrinks back as it arrives.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct CursorAnimationSettings {
 	/// Whether the cursor moves to its new place, or jumps there.
@@ -37,7 +36,7 @@ pub struct CursorAnimationSettings {
 
 /// Values of `cursor_animation` for the moves it applies to, e.g. `{ modes = 'i', curve = { type = 'none' } }`: all
 /// its conditions must hold, and those it leaves out always do.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CursorOverride {
 	/// For moves across this many rows: a number, or `{ min = …, max = … }`, either left out for no bound.

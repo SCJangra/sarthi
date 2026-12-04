@@ -1,11 +1,10 @@
 //! The modes an override applies in.
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 /// A mode, by the short name `vim.keymap.set()` gives it. Neovim tells Visual and Select mode apart only by the
 /// cursor's look, so `v` is both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Mode {
 	/// Normal mode.
 	#[serde(rename = "n")]
@@ -66,22 +65,5 @@ impl<'de> Deserialize<'de> for Modes {
 		}
 
 		deserializer.deserialize_any(OneOrList)
-	}
-}
-
-/// A mode or a list of them, as Lua gives them.
-impl JsonSchema for Modes {
-	/// Written where it's used: it's short.
-	fn inline_schema() -> bool {
-		true
-	}
-
-	fn schema_name() -> std::borrow::Cow<'static, str> {
-		"Modes".into()
-	}
-
-	fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-		let mode = generator.subschema_for::<Mode>();
-		json_schema!({ "anyOf": [mode, { "type": "array", "items": mode }] })
 	}
 }

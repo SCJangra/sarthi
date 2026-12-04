@@ -1,6 +1,5 @@
 //! Neovim's windows' settings, and a window's own values of them in its `w:sarthi`.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -12,7 +11,7 @@ use crate::{Font, WindowPlace};
 
 /// Neovim's windows: how their text scrolls and what's drawn around them. Each window can have its own values in its
 /// `w:sarthi`.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WindowSettings {
 	/// How text that scrolled moves to its new place.
@@ -34,7 +33,7 @@ pub struct WindowSettings {
 /// What a window's `w:sarthi` sets for it.
 ///
 #[doc = include_str!("../doc/window-options.md")]
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WindowOptions {
 	/// Whether the settings' `outline`, `rounded_corners` and `padding` apply to the window, under its own values, as
@@ -57,7 +56,7 @@ pub struct WindowOptions {
 ///
 /// The window's own values of the settings' `window` sections, kept in its `w:sarthi`, and an external window's place
 /// and fonts.
-#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct WindowConfig {
 	/// Where an external window goes. External windows only.

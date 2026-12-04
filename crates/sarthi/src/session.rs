@@ -18,7 +18,7 @@ use rpc::client::{Error as RpcError, Message, Nvim};
 use rpc::neovim::{
 	ClientInfo, ClientVersion, InputMouseParams, Notification, UiAttachParams, UiOptions, UiTryResizeParams,
 };
-use rpc::sarthi::{FILES, MODULES, STARTUP, WinClosedArgs};
+use rpc::sarthi::{MODULES, STARTUP, WinClosedArgs};
 use winit::event_loop::EventLoopProxy;
 
 use crate::api;
@@ -86,7 +86,7 @@ impl Session {
 		// check for sarthi (`if vim.g.sarthi then … end`) and use `require("sarthi")`.
 		nvim.set_var("sarthi", true)?;
 		let channel = nvim.channel()?;
-		if let Err(error) = nvim.exec_lua::<()>(STARTUP, (channel, MODULES, FILES)) {
+		if let Err(error) = nvim.exec_lua::<()>(STARTUP, (channel, MODULES)) {
 			tracing::warn!("Couldn't set up sarthi's Lua: {error}");
 		}
 		// With multigrid, Neovim draws each window to its own grid, and sarthi places and stacks them.

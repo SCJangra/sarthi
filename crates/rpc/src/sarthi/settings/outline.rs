@@ -1,6 +1,5 @@
 //! A line around external windows.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
@@ -10,7 +9,7 @@ use super::Filetypes;
 ///
 /// Not around floating windows, which Neovim places without room for it. For windows whose `w:sarthi` is `managed`,
 /// e.g. opened with the [window functions](#sarthi.api); others have one only if their `w:sarthi` turns it on.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct OutlineSettings {
 	/// Whether windows have one. Off by default: a window with a border of its own (`nvim_open_win()`'s `border`) would
@@ -30,7 +29,7 @@ pub struct OutlineSettings {
 }
 
 /// A window's own `outline` values (see [`OutlineSettings`]).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct OutlineOptions {
 	/// Whether it has one.

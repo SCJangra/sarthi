@@ -1,11 +1,10 @@
 //! The editor's background in the OS window.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
 /// The editor's background in the OS window: how see-through it is, and whether the desktop behind it is blurred.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct BackgroundSettings {
 	/// How opaque the editor's background is, from 0 to 1. Text, highlighted backgrounds and floating windows stay

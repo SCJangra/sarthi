@@ -1,6 +1,5 @@
 //! Where an external window goes, as `require('sarthi').api` takes it in `sarthi.place`.
 
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 use crate::Window;
@@ -14,7 +13,7 @@ use crate::Window;
 /// fraction dropped. A window it's relative to counts from its text, inside its frame, border and winbar, like Neovim's
 /// floats do. Like those, it's kept on the screen with its frame, above the command line, and with `fixed` not moved
 /// sideways unless anchored on the right. `offset` moves it further by logical pixels.
-#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(default, deny_unknown_fields)]
 pub struct WindowPlace {
@@ -42,7 +41,7 @@ pub struct WindowPlace {
 }
 
 /// `sarthi.place.offset`, right and down in logical pixels, or left and up if negative; either left out is 0.
-#[derive(Debug, Default, Clone, Copy, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Copy, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(default, deny_unknown_fields)]
 pub struct PlaceOffset {
@@ -53,9 +52,8 @@ pub struct PlaceOffset {
 }
 
 /// What a window's `row` and `col` count from, named like a float's `relative`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[schemars(inline)]
 pub enum PlaceRelative {
 	/// The screen's top-left corner.
 	Editor,
@@ -66,8 +64,7 @@ pub enum PlaceRelative {
 }
 
 /// Which corner is at `row`, `col`, named like Neovim's `anchor`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[schemars(inline)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub enum PlaceAnchor {
 	/// The top-left corner.
 	#[serde(rename = "NW")]

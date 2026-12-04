@@ -1,13 +1,12 @@
 //! How text that scrolled moves to its new place.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
 use super::{Animation, Filetypes, Span};
 
 /// How text that scrolled moves to its new place.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScrollAnimationSettings {
 	/// Whether text that scrolled slides to its new place, or jumps there.
@@ -27,7 +26,7 @@ pub struct ScrollAnimationSettings {
 }
 
 /// A value of `scroll_animation` for the scrolls it applies to.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScrollOverride {
 	/// For scrolls of this many lines: a number, or `{ min = …, max = … }`, either left out for no bound.
@@ -40,7 +39,7 @@ pub struct ScrollOverride {
 }
 
 /// A window's own `scroll_animation` values (see [`ScrollAnimationSettings`]).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScrollAnimationOptions {
 	/// Whether its text slides.

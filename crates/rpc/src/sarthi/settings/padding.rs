@@ -1,6 +1,5 @@
 //! Space around external windows' cells.
 
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use smart_default::SmartDefault;
 
@@ -10,7 +9,7 @@ use super::Filetypes;
 ///
 /// Not around floating windows, which Neovim places without room for it. For windows whose `w:sarthi` is `managed`,
 /// e.g. opened with the [window functions](#sarthi.api); others have it only if their `w:sarthi` turns it on.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema, SmartDefault)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, SmartDefault)]
 #[serde(default, deny_unknown_fields)]
 pub struct PaddingSettings {
 	/// Whether windows have it.
@@ -26,7 +25,7 @@ pub struct PaddingSettings {
 }
 
 /// A window's own `padding` values (see [`PaddingSettings`]).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PaddingOptions {
 	/// Whether it has it.
@@ -48,9 +47,8 @@ impl PaddingSettings {
 }
 
 /// The size of a window's padding: the same on every side, or each side's.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(untagged)]
-#[schemars(inline)]
 pub enum PaddingSize {
 	/// The same on every side.
 	All(f32),
@@ -60,7 +58,7 @@ pub enum PaddingSize {
 }
 
 /// Each side's padding, in logical pixels; a side left out has none.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PaddingSides {
 	/// Above the cells.

@@ -2,69 +2,57 @@
 //! snake case, e.g. `rpcrequest(channel, "nvim_open_win", buf, enter, config)`, and the arguments are decoded in order
 //! into the variant's struct. `runtime/lua/sarthi/` only wraps these calls.
 //!
-//! What the help file (`:help sarthi`) says about the Lua module and the window functions:
+//! The Lua module and the window functions:
 //!
 #![doc = include_str!("doc/lua.md")]
 //!
 #![doc = include_str!("doc/api.md")]
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use crate::{Buffer, DeserializeTaggedEnum, Register, Settings, Window, WindowConfig};
+use crate::{Buffer, DeserializeTaggedEnum, Register, Settings, Window};
 
-/// What Lua asks of Sarthi: a variant each, named like its Rust method in snake case. Those with `x-lua` are the Lua
+/// What Lua asks of Sarthi: a variant each, named like its Rust method in snake case. Some are the Lua
 /// module's functions, which call them.
-#[derive(Debug, DeserializeTaggedEnum, JsonSchema)]
+#[derive(Debug, DeserializeTaggedEnum)]
 #[cfg_attr(test, derive(PartialEq))]
-#[schemars(rename_all = "snake_case")]
 pub enum Request {
 	/// Sets Sarthi's settings: those given, and the defaults of the rest, in place of what an earlier call gave.
 	/// Applies at once, so it can be called again later, e.g. from a keymap. A mistake is an error at the call.
-	#[schemars(extend("x-lua" = "setup"))]
 	Setup(SetupArgs),
 
 	/// The settings in effect: those given to `setup()`, and the defaults of the rest, e.g. to place a window past
 	/// another's padding when it has the user's. A copy: changing it changes nothing.
-	#[schemars(extend("x-lua" = "settings", "x-returns" = "sarthi.Settings"))]
 	GetSettings(GetSettingsArgs),
 
 	/// Sets the font size, in points (4 to 96), by setting `:h` in `guifont`. Window fonts with a size of their own keep
 	/// it.
-	#[schemars(extend("x-lua" = "set_font_size"))]
 	SetFontSize(SetFontSizeArgs),
 
 	/// Makes the font `delta` points bigger, or smaller if negative, by setting `:h` in `guifont`, and each window font
 	/// with a size of its own (`sarthi.font.size`) too. Sizes stay within 4 to 96 points.
-	#[schemars(extend("x-lua" = "change_font_size"))]
 	ChangeFontSize(ChangeFontSizeArgs),
 
 	/// Like `vim.api.nvim_open_win()`, with a `sarthi` table in `config` ([`WindowConfig`](#sarthi.WindowConfig)).
 	/// Managed even without one: it has the settings' outline, corners and padding. A mistake in the `sarthi` table
 	/// closes the window again, so the call does nothing but fail.
-	#[schemars(extend("x-lua" = "api.nvim_open_win", "x-returns" = "integer"))]
 	NvimOpenWin(NvimOpenWinArgs),
 
 	/// Like `vim.api.nvim_win_set_config()`, with a `sarthi` table in `config`: what it gives replaces what was given
 	/// before, key by key, and a section's values key by key too.
-	#[schemars(extend("x-lua" = "api.nvim_win_set_config"))]
 	NvimWinSetConfig(NvimWinSetConfigArgs),
 
 	/// Like `vim.api.nvim_win_get_config()`, with the window's `sarthi` table: its `w:sarthi`, and what else was given.
-	#[schemars(extend("x-lua" = "api.nvim_win_get_config", "x-returns" = "vim.api.keyset.win_config|{ sarthi?: sarthi.WindowConfig }"))]
 	NvimWinGetConfig(NvimWinGetConfigArgs),
 
 	/// The clipboard provider copying to `+` or `*`.
-	#[schemars(skip)]
 	SetClipboard(SetClipboardArgs),
 
 	/// The clipboard provider pasting from `+` or `*`.
-	#[schemars(skip)]
 	GetClipboard(GetClipboardArgs),
 
 	/// A method sarthi doesn't know.
-	#[schemars(skip)]
 	Other {
 		/// Its name.
 		method: String,
@@ -75,7 +63,7 @@ pub enum Request {
 }
 
 /// The arguments of [`Request::Setup`].
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct SetupArgs {
 	/// The settings ([Settings](#sarthi-settings)); left out, all the defaults.
@@ -84,12 +72,12 @@ pub struct SetupArgs {
 }
 
 /// The arguments of [`Request::GetSettings`]: none.
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct GetSettingsArgs {}
 
 /// The arguments of [`Request::SetFontSize`].
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct SetFontSizeArgs {
 	/// Size in points.
@@ -97,7 +85,7 @@ pub struct SetFontSizeArgs {
 }
 
 /// The arguments of [`Request::ChangeFontSize`].
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ChangeFontSizeArgs {
 	/// Points to add, or to take away if negative.
@@ -105,7 +93,7 @@ pub struct ChangeFontSizeArgs {
 }
 
 /// The arguments of [`Request::NvimOpenWin`].
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct NvimOpenWinArgs {
 	/// The buffer it shows.
@@ -115,12 +103,11 @@ pub struct NvimOpenWinArgs {
 	pub enter: bool,
 
 	/// Neovim's window config, with a `sarthi` table in it.
-	#[schemars(with = "NvimWinConfig")]
 	pub config: rmpv::Value,
 }
 
 /// The arguments of [`Request::NvimWinSetConfig`].
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct NvimWinSetConfigArgs {
 	/// The window, or 0 for the current one.
@@ -128,12 +115,11 @@ pub struct NvimWinSetConfigArgs {
 	pub win: Window,
 
 	/// Neovim's window config, with a `sarthi` table in it.
-	#[schemars(with = "NvimWinConfig")]
 	pub config: rmpv::Value,
 }
 
 /// The arguments of [`Request::NvimWinGetConfig`].
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct NvimWinGetConfigArgs {
 	/// The window, or 0 for the current one.
@@ -160,30 +146,6 @@ pub struct SetClipboardArgs {
 pub struct GetClipboardArgs {
 	/// `+` or `*`.
 	pub register: Register,
-}
-
-/// The schema of the window functions' `config`: Neovim's window config (`:help nvim_open_win()`), with a `sarthi`
-/// table in it ([`WindowConfig`]). Decoded as a value, since Neovim's part goes on to Neovim as given.
-struct NvimWinConfig;
-
-impl JsonSchema for NvimWinConfig {
-	/// Written where it's used, so its Lua type goes with it.
-	fn inline_schema() -> bool {
-		true
-	}
-
-	fn schema_name() -> std::borrow::Cow<'static, str> {
-		"NvimWinConfig".into()
-	}
-
-	fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-		json_schema!({
-			"type": "object",
-			"description": "Neovim's window config (`:help nvim_open_win()`), with a `sarthi` table in it",
-			"properties": { "sarthi": generator.subschema_for::<WindowConfig>() },
-			"x-lua-type": "vim.api.keyset.win_config|{ sarthi?: sarthi.WindowConfig }",
-		})
-	}
 }
 
 #[cfg(test)]

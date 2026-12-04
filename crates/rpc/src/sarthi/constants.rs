@@ -1,7 +1,6 @@
-//! sarthi's Lua, embedded, and the files it writes.
+//! sarthi's Lua, embedded.
 
-/// What sarthi runs before the user's config (`runtime/startup.lua`), with its channel, [`MODULES`] and [`FILES`] as
-/// the arguments.
+/// What sarthi runs before the user's config (`runtime/startup.lua`), with its channel and [`MODULES`] as the arguments.
 pub const STARTUP: &str = include_str!("../../../../runtime/startup.lua");
 
 /// sarthi's Lua modules (`runtime/lua/`), by module name, preloaded at startup.
@@ -12,13 +11,6 @@ pub const MODULES: [(&str, &str); 6] = [
 	("sarthi.clipboard", include_str!("../../../../runtime/lua/sarthi/clipboard.lua")),
 	("sarthi.scroll", include_str!("../../../../runtime/lua/sarthi/scroll.lua")),
 	("sarthi.floats", include_str!("../../../../runtime/lua/sarthi/floats.lua")),
-];
-
-/// Files sarthi writes where 'runtimepath' finds them, by path in it: its help file (`:help sarthi`), and the types of
-/// its Lua module for lua-language-server. `cargo xtask docs` writes both.
-pub const FILES: [(&str, &str); 2] = [
-	("doc/sarthi.txt", include_str!("../../../../runtime/doc/sarthi.txt")),
-	("lua/sarthi/_meta.lua", include_str!("../../../../runtime/lua/sarthi/_meta.lua")),
 ];
 
 #[cfg(test)]
@@ -33,8 +25,6 @@ mod tests {
 		let mut files: Vec<String> = std::fs::read_dir(dir.join("sarthi"))
 			.unwrap()
 			.map(|entry| entry.unwrap().file_name().into_string().unwrap())
-			// Not modules: types for lua-language-server.
-			.filter(|name| !name.starts_with('_'))
 			.collect();
 		files.sort();
 

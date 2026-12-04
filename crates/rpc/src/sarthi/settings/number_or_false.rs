@@ -1,26 +1,10 @@
 //! A number, or `false` for none, since Lua can't keep `nil` in a table.
 
-use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, Deserializer, Visitor};
 use serde::ser::Serializer;
 
 /// A number or `false`, decoded and encoded as an `Option<f32>` with `#[serde(with = "NumberOrFalse")]`.
 pub(super) struct NumberOrFalse;
-
-impl JsonSchema for NumberOrFalse {
-	/// Written where it's used: it's short.
-	fn inline_schema() -> bool {
-		true
-	}
-
-	fn schema_name() -> std::borrow::Cow<'static, str> {
-		"NumberOrFalse".into()
-	}
-
-	fn json_schema(_: &mut SchemaGenerator) -> Schema {
-		json_schema!({ "anyOf": [{ "type": "number" }, { "const": false }] })
-	}
-}
 
 impl NumberOrFalse {
 	/// Decodes a number, or `false` for none.
