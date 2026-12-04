@@ -127,6 +127,10 @@ impl Api {
 						.and_then(|pasted| pasted),
 				);
 			},
+			// Handled once the editor can place and draw panels.
+			Request::PanelOpen(_) | Request::PanelSetConfig(_) | Request::PanelGetConfig(_) | Request::PanelClose(_) => {
+				responder.respond::<()>(Err(String::from("panels aren't supported yet")));
+			},
 			Request::Other { method, .. } => responder.respond::<()>(Err(format!("sarthi doesn't know {method}"))),
 		}
 	}

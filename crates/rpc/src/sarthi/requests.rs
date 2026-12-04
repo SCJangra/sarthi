@@ -11,7 +11,7 @@
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
-use crate::{Buffer, DeserializeTaggedEnum, Register, Settings, Window};
+use crate::{Buffer, DeserializeTaggedEnum, PanelId, Register, Settings, Window};
 
 /// What Lua asks of Sarthi: a variant each, named like its Rust method in snake case. Some are the Lua
 /// module's functions, which call them.
@@ -45,6 +45,19 @@ pub enum Request {
 
 	/// Like `vim.api.nvim_win_get_config()`, with the window's `sarthi` table: its `w:sarthi`, and what else was given.
 	NvimWinGetConfig(NvimWinGetConfigArgs),
+
+	/// Opens a panel with `config` ([`PanelConfig`](crate::PanelConfig)), and returns its id.
+	PanelOpen(PanelOpenArgs),
+
+	/// Merges `config` into what a panel was given, like `nvim_win_set_config()`: each key given replaces its value,
+	/// the sections merge key by key, and `children` replaces the whole tree.
+	PanelSetConfig(PanelSetConfigArgs),
+
+	/// What a panel was given, merged, without the defaults filled in.
+	PanelGetConfig(PanelGetConfigArgs),
+
+	/// Closes a panel and every window in its slots.
+	PanelClose(PanelCloseArgs),
 
 	/// The clipboard provider copying to `+` or `*`.
 	SetClipboard(SetClipboardArgs),
@@ -127,6 +140,41 @@ pub struct NvimWinGetConfigArgs {
 	pub win: Window,
 }
 
+/// The arguments of [`Request::PanelOpen`].
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct PanelOpenArgs {
+	/// The panel's config, kept as given so later configs can merge into it.
+	pub config: rmpv::Value,
+}
+
+/// The arguments of [`Request::PanelSetConfig`].
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct PanelSetConfigArgs {
+	/// The panel.
+	pub panel: PanelId,
+
+	/// What to merge into its config.
+	pub config: rmpv::Value,
+}
+
+/// The arguments of [`Request::PanelGetConfig`].
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct PanelGetConfigArgs {
+	/// The panel.
+	pub panel: PanelId,
+}
+
+/// The arguments of [`Request::PanelClose`].
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct PanelCloseArgs {
+	/// The panel.
+	pub panel: PanelId,
+}
+
 /// The clipboard provider's copy.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -152,8 +200,11 @@ pub struct GetClipboardArgs {
 mod tests {
 	use rmpv::Value;
 
-	use super::{Request, SetClipboardArgs, SetFontSizeArgs};
-	use crate::Register;
+	use super::{
+		PanelCloseArgs, PanelGetConfigArgs, PanelOpenArgs, PanelSetConfigArgs, Request, SetClipboardArgs,
+		SetFontSizeArgs,
+	};
+	use crate::{PanelId, Register};
 
 	/// `[method, [args…]]`, the way Neovim sends a request after its id.
 	fn decode(method: &str, args: Vec<Value>) -> Result<Request, String> {
@@ -188,6 +239,24 @@ mod tests {
 		let request = decode("set_font_size", vec![Value::from(14)]).unwrap();
 		let expected = SetFontSizeArgs { points: 14.0 };
 		assert_eq!(request, Request::SetFontSize(expected));
+	}
+
+	#[test]
+	fn panel_requests() {
+		let config = Value::Map(vec![(Value::from("gap"), Value::from(4))]);
+		let request = decode("panel_open", vec![config.clone()]).unwrap();
+		assert_eq!(request, Request::PanelOpen(PanelOpenArgs { config: config.clone() }));
+
+		let request = decode("panel_set_config", vec![Value::from(2), config.clone()]).unwrap();
+		assert_eq!(request, Request::PanelSetConfig(PanelSetConfigArgs { panel: PanelId(2), config }));
+
+		let request = decode("panel_get_config", vec![Value::from(2)]).unwrap();
+		assert_eq!(request, Request::PanelGetConfig(PanelGetConfigArgs { panel: PanelId(2) }));
+
+		let request = decode("panel_close", vec![Value::from(3)]).unwrap();
+		assert_eq!(request, Request::PanelClose(PanelCloseArgs { panel: PanelId(3) }));
+
+		assert!(decode("panel_close", vec![Value::from("one")]).is_err());
 	}
 
 	#[test]
