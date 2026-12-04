@@ -1,5 +1,7 @@
 use renderer::{Edges, Layer, Outline, Rect, Shadow};
 
+use crate::utils::pixels::whole_pixels;
+
 /// How a framed box looks besides what's in it, in logical pixels, e.g. an external window or a panel. Its padding goes
 /// around what's in it, in its background, and its outline around its padding.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -37,14 +39,12 @@ impl FrameStyle {
 
 	/// Its padding at `scale`, each side rounded to whole physical pixels once, so equal sides stay equal.
 	pub fn padding(&self, scale: f32) -> Edges<u32> {
-		let padding = self.padding.unwrap_or_default();
-		padding.map(|size| (size * scale).round().max(0.0) as u32)
+		self.padding.unwrap_or_default().map(|side| whole_pixels(side, scale))
 	}
 
 	/// The width of its outline at `scale` in whole physical pixels, or 0 without one.
 	pub fn outline_width(&self, scale: f32) -> u32 {
-		let width = self.outline.map_or(0.0, |outline| outline.width * scale);
-		width.round().max(0.0) as u32
+		self.outline.map_or(0, |outline| whole_pixels(outline.width, scale))
 	}
 
 	/// How wide its frame is on each side at `scale`, which is its padding and outline.
