@@ -1,7 +1,7 @@
 `require('sarthi').ui` holds what only Sarthi has, with no Neovim equivalent. Its panel functions take Neovim's naming:
 
 - `panel_open(config)` opens a panel and returns its id, counted from 1 and never reused.
-- `panel_set_config(panel, config)` merges `config` into what the panel was given, like `nvim_win_set_config()`: each key
+- `panel_set_config(panel, config)` merges `config` into what the panel was given, like `nvim_win_set_config()`. Each key
   given replaces its value, the sections `place`, `padding`, `outline`, `rounded_corners` and `shadow` merge key by key,
   and `children` replaces the whole tree.
 - `panel_get_config(panel)` returns what the panel was given, without the defaults filled in.
@@ -15,13 +15,13 @@ external windows in a column or a row. Each node in `children` is tagged by its 
 - `{ type = 'slot', win = <window> }` holds an external window, placed by the panel instead of by its own `place`.
 - `{ type = 'row' | 'column', gap?, align?, padding?, children }` lays out more nodes. It isn't drawn.
 
-A panel is as big as what it holds: a window's size is its cells and its own frame, and Sarthi never resizes windows.
+A panel is as big as what it holds. A window's size is its cells and its own frame, and Sarthi never resizes windows.
 Its `padding`, `outline`, `rounded_corners` and `shadow` take a window's `sarthi` table's values, and default to the
 settings' `window` sections, like a window opened with `require('sarthi').api`. The windows in its slots take none of
 those settings, only their own values, since the panel draws the frame.
 
-A rename box like VS Code's, a field over a hint, placed under the cursor. The field is entered after the panel opens:
-entered first, it would be the window the cursor is in, and the panel would be placed relative to its own slot.
+A rename box like VS Code's, a field over a hint, placed under the cursor. The field is entered after the panel opens.
+Entered first, it would be the window the cursor is in, and the panel would be placed relative to its own slot.
 
 ```lua
 local api, ui = require('sarthi').api, require('sarthi').ui

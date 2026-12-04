@@ -1,5 +1,5 @@
-//! A panel, as `require('sarthi').ui.panel_open` takes it: a box Sarthi draws, framed like an external window, that lays
-//! out external windows in rows and columns.
+//! A panel, as `require('sarthi').ui.panel_open` takes it. It's a box Sarthi draws, framed like an external window,
+//! that lays out external windows in rows and columns.
 //!
 #![doc = include_str!("doc/panel.md")]
 
@@ -19,7 +19,7 @@ use crate::{
 #[serde(transparent)]
 pub struct PanelId(pub u64);
 
-/// What a panel is given: where it goes, how it lays out its children, and how it looks.
+/// What a panel is given, which is where it goes, how it lays out its children, and how it looks.
 #[derive(Debug, SmartDefault, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(default, deny_unknown_fields)]
@@ -65,25 +65,25 @@ pub struct PanelConfig {
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PanelNode {
-	/// `{ type = 'slot', win = … }`: an external window, laid out by the panel.
+	/// `{ type = 'slot', win = … }` holds an external window, laid out by the panel.
 	Slot(PanelSlot),
-	/// `{ type = 'row', … }`: children laid out left to right.
+	/// `{ type = 'row', … }` lays out its children left to right.
 	Row(PanelContainer),
-	/// `{ type = 'column', … }`: children laid out top to bottom.
+	/// `{ type = 'column', … }` lays out its children top to bottom.
 	Column(PanelContainer),
 }
 
-/// A slot in a panel: the external window it holds.
+/// A slot in a panel, which holds an external window.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(deny_unknown_fields)]
 pub struct PanelSlot {
-	/// The window, which must be named: 0 isn't the current window here.
+	/// The window. It must be named, since 0 isn't the current window here.
 	#[serde(deserialize_with = "Window::from_number")]
 	pub win: Window,
 }
 
-/// A row or column nested in a panel. It isn't drawn: it only lays out its children.
+/// A row or column nested in a panel. It isn't drawn, and only lays out its children.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]
 #[serde(deny_unknown_fields)]
@@ -96,7 +96,7 @@ pub struct PanelContainer {
 	#[serde(default)]
 	pub align: PanelAlign,
 
-	/// Logical pixels inside its edges: a number for every side, or a table of sides, those left out 0.
+	/// Logical pixels inside its edges, as a number for every side or a table of sides, those left out being 0.
 	#[serde(default)]
 	pub padding: Option<PaddingSize>,
 
@@ -119,12 +119,12 @@ pub enum PanelDirection {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PanelAlign {
-	/// At the start: the left of a column, the top of a row.
+	/// At the start, which is the left of a column and the top of a row.
 	#[default]
 	Start,
 	/// In the middle.
 	Center,
-	/// At the end: the right of a column, the bottom of a row.
+	/// At the end, which is the right of a column and the bottom of a row.
 	End,
 }
 

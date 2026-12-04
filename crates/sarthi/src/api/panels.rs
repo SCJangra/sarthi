@@ -1,4 +1,4 @@
-//! The panels the API keeps: each one's config as it was given, and the windows in its slots.
+//! The panels the API keeps, each with its config as it was given and the windows in its slots.
 
 use std::collections::HashMap;
 
@@ -75,21 +75,27 @@ impl Panels {
 		self.places.remove(&id);
 	}
 
-	/// Forgets closed window `win`: its slot goes from its panel's config. Gives the panel it was in, if any.
-	pub fn forget(&mut self, win: Window) -> Option<PanelId> {
+	/// The panel `win` is in a slot of, if any, with that panel's config without the slot.
+	pub fn without(&self, win: Window) -> Option<(PanelId, LuaTable)> {
 		let id = self.panel_of(win)?;
-		self.windows.entry(id).or_default().retain(|slotted| *slotted != win);
-		if let Some(given) = self.given.get_mut(&id)
-			&& let Some(children) = given.get("children").cloned()
-		{
+		let mut given = self.given.get(&id)?.clone();
+		if let Some(children) = given.get("children").cloned() {
 			given.insert("children", Self::without_slot(children, win));
 		}
+		Some((id, given))
+	}
+
+	/// Forgets closed window `win`, whose slot goes from its panel's config. Gives the panel it was in, if any.
+	pub fn forget(&mut self, win: Window) -> Option<PanelId> {
+		let (id, given) = self.without(win)?;
+		self.windows.entry(id).or_default().retain(|slotted| *slotted != win);
+		self.given.insert(id, given);
 		Some(id)
 	}
 }
 
 impl Panels {
-	/// `given` with `config` merged into it, like `nvim_win_set_config()`: each key given replaces its value, the
+	/// `given` with `config` merged into it, like `nvim_win_set_config()`. Each key given replaces its value, the
 	/// sections merge key by key, and `children` replaces the whole tree.
 	pub fn merged(mut given: LuaTable, config: &LuaTable) -> LuaTable {
 		for (key, value) in config.iter() {
@@ -196,5 +202,18 @@ mod tests {
 		assert_eq!(children, Some(Value::Array(vec![slot(1000), row.into_value()])));
 		assert_eq!(panels.windows(PanelId(1)), [Window(1000), Window(1002)]);
 		assert_eq!(panels.panel_of(Window(1002)), Some(PanelId(1)));
+	}
+
+	#[test]
+	fn a_window_can_be_taken_out_without_changing_the_panel() {
+		let mut panels = Panels::default();
+		let given = table(vec![("children", Value::Array(vec![slot(1000), slot(1001)]))]);
+		panels.keep(PanelId(1), given, vec![Window(1000), Window(1001)], Place::Center);
+
+		let (id, given) = panels.without(Window(1001)).expect("it's in panel 1");
+
+		assert_eq!((id, given.get("children")), (PanelId(1), Some(&Value::Array(vec![slot(1000)]))));
+		assert_eq!(panels.windows(PanelId(1)), [Window(1000), Window(1001)]);
+		assert!(panels.without(Window(2000)).is_none());
 	}
 }

@@ -3,7 +3,7 @@ use ui::Panel;
 
 use crate::screen::Place;
 
-/// A panel on the screen: where it goes, and what it lays out, its windows as leaves, and how it looks.
+/// A panel on the screen, with where it goes, what it lays out, and how it looks. Its leaves are windows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PlacedPanel {
 	/// Where its outer box goes, a cursor-relative place already made relative to the editor.

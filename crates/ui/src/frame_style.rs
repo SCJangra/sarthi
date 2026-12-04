@@ -10,7 +10,7 @@ pub struct FrameStyle {
 	pub shadow: Option<Shadow>,
 	/// The line around its padding, if it has one.
 	pub outline: Option<Outline>,
-	/// The radius of its rounded corners, if they are: its padding's, which the outline goes around.
+	/// The radius of its rounded corners, if they're rounded. It's its padding's, which the outline goes around.
 	pub corners: Option<f32>,
 	/// The space around what's in it, if it has any.
 	pub padding: Option<Edges<f32>>,
@@ -53,7 +53,7 @@ impl FrameStyle {
 		self.padding(scale).map(|padding| padding + outline)
 	}
 
-	/// What casts its shadow at `scale`, for what's in it at `rect`: its outer edge.
+	/// What casts its shadow at `scale`, which is its outer edge, for what's in it at `rect`.
 	pub fn shadow_area(&self, rect: Rect<u32>, scale: f32) -> Rect<u32> {
 		rect.outset(self.frame(scale))
 	}
@@ -65,7 +65,7 @@ impl FrameStyle {
 		if radius > 0.0 { radius + self.outline_width(scale) as f32 } else { 0.0 }
 	}
 
-	/// Frames `layer` with it at `scale`: its outline, corners, padding and background. The shadow is left to the caller,
+	/// Frames `layer` with its outline, corners, padding and background at `scale`. The shadow is left to the caller,
 	/// since boxes put together can share one.
 	pub fn decorate(&self, layer: &mut Layer, scale: f32) {
 		layer.outline = self.outline(scale);

@@ -81,7 +81,7 @@ impl Api {
 	pub fn forget(&self, win: Window) {
 		self.given().remove(&win);
 		if self.panels().forget(win).is_some() {
-			// Without waiting: this is the thread that passes on the main thread's answers.
+			// Without waiting, since this is the thread that passes on the main thread's answers.
 			let task = MainTask(Box::new(move |app| _ = app.slotted.remove(&win)));
 			_ = self.main.send_event(AppEvent::Main(task));
 		}
@@ -235,6 +235,11 @@ impl Api {
 		let options = self.window_options(sarthi.as_ref(), options, external)?;
 		if !neovim.is_empty() {
 			self.nvim.win_set_config(win, neovim.into_value()).map_err(Self::neovim_error)?;
+		}
+		// Only external windows go in panels, so one made a float leaves its slot, and the panel lays out without it.
+		let taken_out = if external { None } else { self.panels().without(win) };
+		if let Some((panel, given)) = taken_out {
+			self.show_panel(panel, given, false)?;
 		}
 
 		let mut given = self.given().get(&win).cloned().unwrap_or_default();
@@ -426,9 +431,9 @@ impl Api {
 		Ok(())
 	}
 
-	/// Shows panel `id` with config `given`, in place of what it had: checks it, places it, gets its colors from Neovim
-	/// and gives it to the editor. Its place is resolved again if `new_place`, or the first time; otherwise it keeps the
-	/// one it has. A mistake changes nothing.
+	/// Shows panel `id` with config `given`, in place of what it had. It checks the config, places the panel, gets its
+	/// colors from Neovim and gives it to the editor. Its place is resolved again if `new_place`, or the first time, and
+	/// otherwise it keeps the one it has. A mistake changes nothing.
 	fn show_panel(&self, id: PanelId, given: LuaTable, new_place: bool) -> Result<(), String> {
 		let config: PanelConfig = decode(given.clone().into_value())?;
 		config.validate()?;
@@ -473,16 +478,19 @@ impl Api {
 
 		let mut changed: Vec<i64> = self.panels().windows(id).iter().chain(&windows).map(|win| win.0).collect();
 		self.panels().keep(id, given, windows, place);
-		// In a slot or out of one, a window's style changes, though nothing Lua sends about it does.
+		// In a slot or out of one, a window's style changes, though nothing Lua sends about it does. The panel is shown
+		// by now, so failing to send them only leaves their styles as they were, which isn't the call's mistake.
 		changed.sort_unstable();
 		changed.dedup();
-		self.nvim
-			.exec_lua::<()>("require('sarthi.floats').send_again(...)", (changed,))
-			.map_err(Self::neovim_error)
+		let sent = self.nvim.exec_lua::<()>("require('sarthi.floats').send_again(...)", (changed,));
+		if let Err(error) = sent {
+			tracing::warn!("panel {}: its windows' styles weren't updated: {}", id.0, Self::neovim_error(error));
+		}
+		Ok(())
 	}
 
-	/// Whether `win` can go in a slot of panel `id`: an external window, in no other panel's slot, without a place of
-	/// its own.
+	/// Whether `win` can go in a slot of panel `id`, which it can if it's an external window, in no other panel's slot,
+	/// without a place of its own.
 	fn check_slot(&self, id: PanelId, win: Window) -> Result<(), String> {
 		let external = self.is_external(win).map_err(|_| format!("window {} doesn't exist", win.0))?;
 		if !external {
@@ -532,7 +540,7 @@ impl Api {
 
 	/// The mistake of asking for panel `id`, which isn't open.
 	fn no_panel(id: PanelId) -> String {
-		format!("sarthi has no panel {}", id.0)
+		format!("no panel {}", id.0)
 	}
 
 	/// `config` without its `sarthi` table, for Neovim, and the table.

@@ -72,9 +72,9 @@ impl Decorations {
 		self.sizes_of(win).shadow(self.scale)
 	}
 
-	/// Frames `layer`, external window `win`'s, as its style says, in physical pixels: its outline, in its own color
-	/// or else the text color of its highlight group in `highlights`, its corners, its padding, and its background, its
-	/// own or else Neovim's default one.
+	/// Frames `layer`, external window `win`'s, as its style says, in physical pixels. The outline is in its own color,
+	/// or else in the text color of its highlight group in `highlights`. The background is its own, or else Neovim's
+	/// default one.
 	pub fn decorate(&self, win: Window, highlights: &HighlightState, layer: &mut Layer) {
 		let outline_color = |group: &str| highlights.resolve(highlights.group(group)).foreground;
 		let frame = self.style_of(win).frame(outline_color, highlights.defaults().background);
@@ -97,7 +97,7 @@ impl Decorations {
 		self.sizes_of(win).shadow_radius(self.scale)
 	}
 
-	/// `win`'s look as a framed box, for its sizes only: its colors don't change any, so they're left black.
+	/// `win`'s look as a framed box, for its sizes only. Its colors don't change any size, so they're left black.
 	fn sizes_of(&self, win: Window) -> FrameStyle {
 		self.style_of(win).frame(|_| 0, 0)
 	}

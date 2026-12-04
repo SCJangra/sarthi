@@ -1761,8 +1761,8 @@ mod tests {
 		let mut editor = screen();
 		panel_of_two(&mut editor, at_cell(1.0, 1.0));
 
-		// The panel is 28×38 at (8, 16), so its content box starts at (10, 18): 5 is the widest, 4 is lined up with its
-		// right edge, and 5 is 2 pixels below 4.
+		// The panel is 28×38 at (8, 16), so its content box starts at (10, 18). Window 5 is the widest, 4 is lined up
+		// with its right edge, and 5 is 2 pixels below 4.
 		let redraw = editor.refresh().expect("placed");
 		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((18, 18), (10, 36)));
 
@@ -1803,7 +1803,7 @@ mod tests {
 	fn panels_are_placed_like_external_windows() {
 		let mut editor = screen();
 
-		// Centered without a place: a 28×38 panel on an 80×80 screen.
+		// Without a place, a 28×38 panel is centered on the 80×80 screen.
 		panel_of_two(&mut editor, Place::Center);
 		assert_eq!(corner(&editor.refresh().expect("placed"), 5), (26 + 2, 21 + 2 + 16 + 2));
 
@@ -1968,7 +1968,8 @@ mod tests {
 		let _ = editor.refresh();
 		let grid_at = |x, y| editor.grid_at(x, y).map(|hit| (hit.grid, hit.row, hit.col));
 
-		// In its padding, in the gap between its windows, and beside the narrower one: nothing, and an arrow.
+		// In its padding, in the gap between its windows, and beside the narrower one, no grid takes it and the pointer
+		// is an arrow.
 		for (x, y) in [(9.0, 17.0), (12.0, 35.0), (12.0, 20.0)] {
 			assert_eq!((grid_at(x, y), editor.pointer_at(x, y)), (None, Pointer::Arrow), "at {x}, {y}");
 		}

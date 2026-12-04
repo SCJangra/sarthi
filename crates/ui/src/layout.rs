@@ -12,8 +12,8 @@ use crate::utils::pixels::whole_pixels;
 
 /// Children laid out one after another along an axis.
 ///
-/// Lengths are in logical pixels: children are `gap` apart, `padding` inside its edges, and placed across the axis by
-/// `align`. It's as big as its shown children with their gaps and its padding.
+/// Its children are `gap` apart, `padding` inside its edges, and placed across the axis by `align`, in logical pixels.
+/// It's as big as its shown children with their gaps and its padding.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Container<K> {
 	/// The axis its children follow.

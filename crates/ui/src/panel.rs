@@ -59,7 +59,7 @@ impl<K> Panel<K> {
 		placed
 	}
 
-	/// Its box inside its frame, for its outer box at `corner`: what casts its shadow is around it (see
+	/// Its box inside its frame, for its outer box at `corner`. What casts its shadow is around it (see
 	/// [`FrameStyle::shadow_area`]).
 	pub fn content_box(&self, corner: [u32; 2], size_of: &impl Fn(&K) -> Option<[u32; 2]>, scale: f32) -> Rect<u32> {
 		let [width, height] = self.content.measure(size_of, scale);
@@ -67,8 +67,8 @@ impl<K> Panel<K> {
 		Rect::new(corner[0] + frame.left, corner[1] + frame.top, width, height)
 	}
 
-	/// The layer `id` that draws its frame, for its outer box at `corner`: no cells, and its padding over its whole
-	/// content box too, so its background is under all of it. Its shadow is left to the caller, like a window's.
+	/// The layer `id` that draws its frame, for its outer box at `corner`. It has no cells, and its padding covers its
+	/// whole content box too, so its background is under all of it. Its shadow is left to the caller, like a window's.
 	pub fn layer(&self, id: u64, corner: [u32; 2], size_of: &impl Fn(&K) -> Option<[u32; 2]>, scale: f32) -> Layer {
 		let content = self.content_box(corner, size_of, scale);
 		let mut layer = Layer {

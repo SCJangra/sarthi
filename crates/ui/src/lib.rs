@@ -1,5 +1,5 @@
-//! Sarthi's own UI elements: their tree, their layout and their look, turned into the layers the renderer draws. Knows
-//! nothing about Neovim.
+//! Sarthi's own UI elements, with their tree, their layout and their look, turned into the layers the renderer draws.
+//! It knows nothing about Neovim.
 
 #![warn(missing_docs)]
 

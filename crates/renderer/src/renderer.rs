@@ -753,8 +753,8 @@ mod tests {
 
 	#[test]
 	fn gpu_a_layer_without_cells_draws_its_frame() {
-		// No cells, with padding over a cell's room right of and below its corner at column 3, like a panel's: all of it
-		// in the window's green, with a red outline around it.
+		// A layer with no cells at column 3, whose padding covers a cell's room right of and below its corner, like a
+		// panel's. All of it is in the window's green, with a red outline around it.
 		let white = cell(1, " ", 0xFFFFFF);
 		let outline = Some(crate::Outline { width: 1.0, color: 0xFF0000 });
 		let padding = crate::Edges { top: 2, right: CELL.width + 2, bottom: CELL.height + 2, left: 2 };

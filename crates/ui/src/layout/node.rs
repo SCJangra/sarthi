@@ -1,7 +1,7 @@
 use crate::layout::Container;
 
-/// An entry in a layout's tree: a container of more, or a leaf, which is placed by its key and sized by the caller, so
-/// the layout knows nothing more of it.
+/// An entry in a layout's tree, either a container of more entries or a leaf. A leaf is placed by its key and sized by
+/// the caller, so the layout knows nothing more of it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node<K> {
 	/// Children laid out along an axis.

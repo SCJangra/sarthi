@@ -67,9 +67,9 @@ fn window_style(settings: &WindowSettings, window: &FloatWindow) -> FloatStyle {
 	FloatStyle { parent: window.parent, background: window.background, blend, ..style }
 }
 
-/// How a panel giving `config` looks around its content, in logical pixels: its own padding, outline, corners and
-/// shadow, and for those it doesn't give, the settings', like a window opened with `require('sarthi').api`. Its colors
-/// are its outline's highlight group's, which [`FloatStyle::frame`] resolves.
+/// How a panel giving `config` looks around its content, in logical pixels. It has its own padding, outline, corners
+/// and shadow, and the settings' for those it doesn't give, like a window opened with `require('sarthi').api`. Its
+/// colors are its outline's highlight group's, which [`FloatStyle::frame`] resolves.
 pub fn panel_style(settings: &Settings, config: &PanelConfig) -> FloatStyle {
 	let options = WindowOptions {
 		managed: Some(true),
