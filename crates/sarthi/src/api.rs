@@ -236,10 +236,16 @@ impl Api {
 		if !neovim.is_empty() {
 			self.nvim.win_set_config(win, neovim.into_value()).map_err(Self::neovim_error)?;
 		}
-		// Only external windows go in panels, so one made a float leaves its slot, and the panel lays out without it.
+		// Only external windows go in panels, so one made a float leaves its slot, and the panel lays out without it. The
+		// window is a float by now, so a panel that can't be shown again is logged rather than failing the call.
 		let taken_out = if external { None } else { self.panels().without(win) };
-		if let Some((panel, given)) = taken_out {
-			self.show_panel(panel, given, false)?;
+		if let Some((panel, given)) = taken_out
+			&& let Err(mistake) = self.show_panel(panel, given, false)
+		{
+			tracing::warn!("panel {}: window {} left it, but it couldn't be shown again: {mistake}", panel.0, win.0);
+			// It leaves all the same, so later refreshes of the panel don't fail on it.
+			self.panels().forget(win);
+			self.on_main(move |app| _ = app.slotted.remove(&win))?;
 		}
 
 		let mut given = self.given().get(&win).cloned().unwrap_or_default();

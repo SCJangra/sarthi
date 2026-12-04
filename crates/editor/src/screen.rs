@@ -1988,4 +1988,29 @@ mod tests {
 		let _ = editor.refresh();
 		assert_eq!(editor.grid_at(9.0, 17.0).map(|hit| hit.grid), Some(Grid(7)));
 	}
+
+	#[test]
+	fn a_panel_follows_a_window_in_another_panel() {
+		let mut editor = screen();
+		panel_of_two(&mut editor, at_cell(1.0, 1.0));
+		flush(&mut editor, vec![viewport(6, 10, 0), resize(6, 1, 1), external(6)]);
+		let below_5 = Place::Relative {
+			relative: Relative::Win(win_of(5)),
+			anchor: Anchor::NorthWest,
+			row: 1.0,
+			col: 0.0,
+			offset: [0.0; 2],
+			fixed: false,
+		};
+		let panel =
+			Panel::new(Direction::Column, 0.0, Align::Start, vec![Node::Leaf(win_of(6))], FrameStyle::default());
+		editor.set_panel(PanelId(2), below_5, panel.clone());
+
+		// Window 5's text is at (10, 36) in panel 1, so panel 2 is a row below it.
+		assert_eq!(corner(&editor.refresh().expect("placed"), 6), (10, 36 + 16));
+
+		// Panel 1 moves a cell right, and panel 2 with it.
+		editor.set_panel(PanelId(1), at_cell(1.0, 2.0), two_windows());
+		assert_eq!(corner(&editor.refresh().expect("placed"), 6), (10 + 8, 36 + 16));
+	}
 }
