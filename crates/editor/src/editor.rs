@@ -80,6 +80,11 @@ impl Editor {
 		self.highlights.defaults().background
 	}
 
+	/// The default foreground color, as `0xRRGGBB`.
+	pub fn foreground(&self) -> u32 {
+		self.highlights.defaults().foreground
+	}
+
 	/// The `guifont` option (`:help 'guifont'`), which fonts to draw text with. It's empty unless set to something other
 	/// than Neovim's default, a list of common fonts, while sarthi has its own default font.
 	pub fn guifont(&self) -> &str {

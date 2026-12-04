@@ -5,6 +5,9 @@ local sarthi = {}
 -- Neovim's window functions that take a window config, with a `sarthi` table in it.
 sarthi.api = require('sarthi.api')
 
+-- What only Sarthi has, with no Neovim equivalent.
+sarthi.ui = require('sarthi.ui')
+
 ---Sets Sarthi's settings: those given, and the defaults of the rest, in place of what an earlier call gave. Applies at
 ---once, so it can be called again later, e.g. from a keymap. A mistake is an error at the call.
 ---@param settings? sarthi.Settings The settings (Settings); left out, all the defaults.

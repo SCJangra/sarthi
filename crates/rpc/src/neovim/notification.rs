@@ -2,7 +2,9 @@
 
 use sarthi_derive::DeserializeTaggedEnum;
 
-use crate::{CmdheightChangedArgs, FloatsChangedArgs, RedrawNotification, WinClosedArgs, WinScrolledArgs};
+use crate::{
+	CmdheightChangedArgs, ColorschemeChangedArgs, FloatsChangedArgs, RedrawNotification, WinClosedArgs, WinScrolledArgs,
+};
 
 /// A notification from Neovim.
 #[derive(Debug, DeserializeTaggedEnum)]
@@ -22,6 +24,9 @@ pub enum Notification {
 
 	/// From sarthi's Lua (`crate::sarthi`).
 	WinClosed(WinClosedArgs),
+
+	/// From sarthi's Lua (`crate::sarthi`).
+	ColorschemeChanged(ColorschemeChangedArgs),
 
 	/// A notification sarthi doesn't handle.
 	Other {

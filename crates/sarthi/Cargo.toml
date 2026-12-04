@@ -13,6 +13,7 @@ rmpv = { workspace = true }
 editor = { workspace = true }
 renderer = { workspace = true }
 text = { workspace = true }
+ui = { workspace = true }
 rpc = { workspace = true }
 smol = { workspace = true }
 winit = { workspace = true }

@@ -273,6 +273,11 @@ impl Session {
 		for message in messages.iter() {
 			match message {
 				Message::Notification(Notification::WinClosed(WinClosedArgs { win })) => api.forget(win),
+				// The panels' colors are asked of Neovim, which a pool thread waits for.
+				Message::Notification(Notification::ColorschemeChanged(_)) => {
+					let api = api.clone();
+					pool.spawn(move || api.refresh_panels());
+				},
 				Message::Notification(notification) => _ = main.send_event(AppEvent::Nvim(notification)),
 				Message::Request(request) => {
 					let api = api.clone();

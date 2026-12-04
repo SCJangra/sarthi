@@ -132,6 +132,13 @@ impl Screen {
 	/// the cursor in grid `cursor_grid` is now.
 	pub fn set_panel(&mut self, id: PanelId, place: Place, panel: Panel<Window>, cursor_grid: Grid) -> bool {
 		let place = place.at_cursor(self.cursor_cell(cursor_grid));
+		let leaving: Vec<Window> = self
+			.slots
+			.iter()
+			.filter(|(win, of)| **of == id && !panel.leaves().contains(win))
+			.map(|(win, _)| *win)
+			.collect();
+		self.pin(&leaving);
 		self.slots.retain(|_, of| *of != id);
 		for win in panel.leaves() {
 			self.slots.insert(*win, id);
@@ -141,10 +148,32 @@ impl Screen {
 		self.panels.insert(id, placed.clone()) != Some(placed)
 	}
 
-	/// Stops showing panel `id`, and gives whether it was shown. The windows in its slots go back to their own places.
+	/// Stops showing panel `id`, and gives whether it was shown. The windows in its slots stay where they are.
 	pub fn remove_panel(&mut self, id: PanelId) -> bool {
+		let leaving: Vec<Window> = self.slots.iter().filter(|(_, of)| **of == id).map(|(win, _)| *win).collect();
+		self.pin(&leaving);
 		self.slots.retain(|_, of| *of != id);
 		self.panels.remove(&id).is_some()
+	}
+
+	/// Keeps each of `windows` that's shown where its panel put it, as it leaves its slot, until it's given a place of
+	/// its own.
+	fn pin(&mut self, windows: &[Window]) {
+		let scale = f64::from(self.decorations.scale());
+		let corners: Vec<(Window, [u32; 2])> = windows
+			.iter()
+			.filter_map(|win| {
+				let rect = self.external_rect(self.external_grid_of(*win)?, *win);
+				let frame = self.decorations.frame_of(*win);
+				Some((*win, [rect.x - frame.left, rect.y - frame.top]))
+			})
+			.collect();
+		for (win, [x, y]) in corners {
+			let offset = [f64::from(x) / scale, f64::from(y) / scale];
+			let (relative, anchor) = (Relative::Editor, Anchor::NorthWest);
+			let place = Place::Relative { relative, anchor, row: 0.0, col: 0.0, offset, fixed: true };
+			self.places.insert(win, place);
+		}
 	}
 
 	/// Sets how many rows the command line takes at the bottom of the screen, and gives whether that changed.
@@ -1754,10 +1783,20 @@ mod tests {
 		editor.set_external_place(win_of(6), below);
 		assert_eq!(corner(&editor.refresh().expect("placed"), 6), (10, 52));
 
-		// Without the panel, they go back to their own places, centered here.
+		// Without the panel, they stay where they were, until given places of their own.
 		editor.remove_panel(PanelId(1));
 		let redraw = editor.refresh().expect("removed");
-		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((32, 32), (28, 32)));
+		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((18, 18), (10, 36)));
+		editor.set_external_place(win_of(4), Place::Center);
+		assert_eq!(corner(&editor.refresh().expect("placed"), 4), (32, 32));
+
+		// Taken out of a panel's slots, a window stays where it was too.
+		editor.set_panel(PanelId(1), at_cell(1.0, 1.0), two_windows());
+		let only_4 = vec![Node::Leaf(win_of(4))];
+		let style = FrameStyle { padding: Some(Edges::all(2.0)), ..FrameStyle::default() };
+		editor.set_panel(PanelId(1), at_cell(1.0, 1.0), Panel::new(Direction::Column, 2.0, Align::End, only_4, style));
+		let redraw = editor.refresh().expect("placed");
+		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((10, 18), (10, 36)));
 	}
 
 	#[test]

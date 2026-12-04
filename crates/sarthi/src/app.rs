@@ -6,7 +6,7 @@ mod window_state;
 pub use event::AppEvent;
 pub use window_state::WindowState;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
 
@@ -71,6 +71,9 @@ pub struct App {
 	/// The mistake last reported in each window's `w:sarthi`, so each is reported once.
 	pub window_mistakes: HashMap<rpc::neovim::Window, String>,
 
+	/// The windows in panels' slots, which take none of the settings' padding, outline, corners and shadow.
+	pub slotted: HashSet<rpc::neovim::Window>,
+
 	pub error: Option<Error>,
 }
 
@@ -100,6 +103,7 @@ impl App {
 			pointer: Pointer::Arrow,
 			settings: Settings::default(),
 			window_mistakes: HashMap::new(),
+			slotted: HashSet::new(),
 			config,
 			window: None,
 			editor: Editor::default(),
@@ -272,7 +276,11 @@ impl App {
 			Notification::FloatsChanged(FloatsChangedArgs { windows }) => {
 				for window in windows {
 					let options = self.window_options(window.win, &window.sarthi);
-					let style = settings::float_style(&self.settings, &window, &options);
+					let style = if self.slotted.contains(&window.win) {
+						settings::slotted_style(&self.settings, &window, &options)
+					} else {
+						settings::float_style(&self.settings, &window, &options)
+					};
 					self.editor.set_float_style(window.win, style);
 				}
 				// E.g. a float made transparent: Neovim drew it already, and won't again for this.
@@ -281,6 +289,8 @@ impl App {
 			Notification::CmdheightChanged(CmdheightChangedArgs { rows }) => self.editor.set_command_rows(rows),
 			// Handled on the forwarding thread, where the API keeps what it forgets.
 			Notification::WinClosed(_) => (),
+			// Handled on the API's pool, which asks Neovim for the panels' colors.
+			Notification::ColorschemeChanged(_) => (),
 			Notification::Other { .. } => (),
 		}
 	}

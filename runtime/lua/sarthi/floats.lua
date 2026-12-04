@@ -102,6 +102,14 @@ function M.send(win)
   end
 end
 
+--- Sends `wins` again, even unchanged, e.g. as they go in or out of a panel's slots, which changes their style.
+function M.send_again(wins)
+  for _, win in ipairs(wins) do
+    sent[win] = nil
+    M.send(win)
+  end
+end
+
 --- Sends every floating window again, after the settings changed, with `outline_highlight` their outline's group.
 function M.resend(outline_highlight)
   highlight = outline_highlight

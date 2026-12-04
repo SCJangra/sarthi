@@ -19,27 +19,31 @@
 mod given;
 mod lua_table;
 mod main_task;
+mod panels;
 
 use given::Given;
 use lua_table::LuaTable;
 pub use main_task::MainTask;
+use panels::Panels;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use editor::{Place, Relative};
 use rmpv::Value;
 use rpc::client::{Error as NvimError, IncomingRequest, NvimHandle, RpcError};
 use rpc::neovim::{Buffer, Window};
 use rpc::sarthi::{
 	ChangeFontSizeArgs, Copied, Font, GetClipboardArgs, NvimOpenWinArgs, NvimWinGetConfigArgs, NvimWinSetConfigArgs,
-	PlaceRelative, Request, SetClipboardArgs, SetFontSizeArgs, Settings, SetupArgs, WindowOptions, WindowPlace,
+	PanelCloseArgs, PanelConfig, PanelGetConfigArgs, PanelId, PanelOpenArgs, PanelSetConfigArgs, PlaceRelative,
+	Request, SetClipboardArgs, SetFontSizeArgs, Settings, SetupArgs, WindowOptions, WindowPlace,
 };
 use winit::event_loop::EventLoopProxy;
 
 use crate::app::{App, AppEvent};
 use crate::utils::guifont;
 use crate::utils::lua::{decode, lua_type, truthy};
-use crate::utils::place;
+use crate::utils::{panel, place, settings};
 
 /// What a request works with: Neovim, the main thread, and what the API keeps about windows. Cheap to clone, one for
 /// each request.
@@ -50,6 +54,9 @@ pub struct Api {
 
 	/// `sarthi.place` and `sarthi.font` as each window was last given them, which aren't in its `w:sarthi`.
 	given: Arc<Mutex<HashMap<Window, Given>>>,
+
+	/// The open panels, with their configs as given.
+	panels: Arc<Mutex<Panels>>,
 }
 
 impl Api {
@@ -67,16 +74,37 @@ impl Api {
 
 	/// A context calling Neovim through `nvim`, and the main thread through `main`.
 	pub fn new(nvim: NvimHandle, main: EventLoopProxy<AppEvent>) -> Self {
-		Self { nvim, main, given: Arc::default() }
+		Self { nvim, main, given: Arc::default(), panels: Arc::default() }
 	}
 
-	/// Forgets what the API kept about `win`, which closed.
+	/// Forgets what the API kept about `win`, which closed, also as a window in a panel's slot.
 	pub fn forget(&self, win: Window) {
 		self.given().remove(&win);
+		if self.panels().forget(win).is_some() {
+			// Without waiting: this is the thread that passes on the main thread's answers.
+			let task = MainTask(Box::new(move |app| _ = app.slotted.remove(&win)));
+			_ = self.main.send_event(AppEvent::Main(task));
+		}
+	}
+
+	/// Shows every panel again, as the settings or the colorscheme changed. A panel the change made a mistake of is
+	/// left as it was, and the mistake logged.
+	pub fn refresh_panels(&self) {
+		let ids = self.panels().ids();
+		for id in ids {
+			let Some(given) = self.panels().given(id).cloned() else { continue };
+			if let Err(mistake) = self.show_panel(id, given, false) {
+				tracing::warn!("panel {}: {mistake}", id.0);
+			}
+		}
 	}
 
 	fn given(&self) -> std::sync::MutexGuard<'_, HashMap<Window, Given>> {
 		self.given.lock().unwrap_or_else(PoisonError::into_inner)
+	}
+
+	fn panels(&self) -> std::sync::MutexGuard<'_, Panels> {
+		self.panels.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
 	/// Runs `task` on the main thread, and waits for its result.
@@ -127,13 +155,12 @@ impl Api {
 						.and_then(|pasted| pasted),
 				);
 			},
-			// Handled once the editor can place and draw panels.
-			Request::PanelOpen(_)
-			| Request::PanelSetConfig(_)
-			| Request::PanelGetConfig(_)
-			| Request::PanelClose(_) => {
-				responder.respond::<()>(Err(String::from("panels aren't supported yet")));
+			Request::PanelOpen(PanelOpenArgs { config }) => responder.respond(self.panel_open(config)),
+			Request::PanelSetConfig(PanelSetConfigArgs { panel, config }) => {
+				responder.respond(self.panel_set_config(panel, config));
 			},
+			Request::PanelGetConfig(PanelGetConfigArgs { panel }) => responder.respond(self.panel_get_config(panel)),
+			Request::PanelClose(PanelCloseArgs { panel }) => responder.respond(self.panel_close(panel)),
 			Request::Other { method, .. } => responder.respond::<()>(Err(format!("sarthi doesn't know {method}"))),
 		}
 	}
@@ -143,6 +170,7 @@ impl Api {
 	fn setup(&self, settings: Settings) -> Result<(), String> {
 		let highlight = settings.window.outline.highlight.clone();
 		self.on_main(move |app| app.apply_settings(settings))??;
+		self.refresh_panels();
 		self.nvim
 			.exec_lua::<()>("require('sarthi.floats').resend(...)", (highlight,))
 			.map_err(Self::neovim_error)
@@ -172,7 +200,7 @@ impl Api {
 		let table = LuaTable::or_empty(sarthi);
 		let given = Given { place: table.field("place"), font: table.field("font") };
 		// What it's placed relative to, before entering it makes it the current window.
-		let place = self.resolve_place(given.place.as_ref())?;
+		let place = self.resolve_place(given.place.as_ref(), "sarthi.place")?;
 
 		let win = self
 			.nvim
@@ -190,6 +218,13 @@ impl Api {
 	fn win_set_config(&self, win: Window, config: Value) -> Result<(), String> {
 		let win = self.or_current(win)?;
 		let (neovim, sarthi) = Self::split(config)?;
+		let placing = sarthi
+			.clone()
+			.and_then(LuaTable::of)
+			.is_some_and(|sarthi| sarthi.field("place").is_some());
+		if let Some(panel) = self.panels().panel_of(win).filter(|_| placing) {
+			return Err(format!("window {} is in panel {}, which places it", win.0, panel.0));
+		}
 		// External after this call: as given, or a float if given `relative`, or as it is.
 		let external = match (neovim.get("external"), neovim.get("relative")) {
 			(Some(external), _) => truthy(external),
@@ -211,7 +246,7 @@ impl Api {
 		if !external {
 			given = Given::default();
 		}
-		let place = self.resolve_place(given.place.as_ref())?;
+		let place = self.resolve_place(given.place.as_ref(), "sarthi.place")?;
 		self.give_window(win, given, place, options)
 	}
 
@@ -305,10 +340,10 @@ impl Api {
 	}
 
 	/// `place` with what it's relative to as it is now, before a window is opened and maybe entered: the current window
-	/// for `'win'` without one, and the cursor for `'cursor'`.
-	fn resolve_place(&self, place: Option<&Value>) -> Result<Option<WindowPlace>, String> {
+	/// for `'win'` without one, and the cursor for `'cursor'`. A mistake in it is named by `key`, where it was given.
+	fn resolve_place(&self, place: Option<&Value>, key: &str) -> Result<Option<WindowPlace>, String> {
 		let Some(place) = place.filter(|place| !place.is_nil()) else { return Ok(None) };
-		let mut place: WindowPlace = decode(place.clone()).map_err(|mistake| format!("`sarthi.place`: {mistake}"))?;
+		let mut place: WindowPlace = decode(place.clone()).map_err(|mistake| format!("`{key}`: {mistake}"))?;
 
 		match place.relative {
 			Some(PlaceRelative::Win) if place.win.is_none_or(|win| win.0 == 0) => {
@@ -341,6 +376,134 @@ impl Api {
 		let config = LuaTable::or_empty(self.nvim.win_get_config(win).map_err(Self::neovim_error)?);
 		Ok(config.get("external").is_some_and(truthy))
 	}
+
+	/// Opens a panel with `config`, and gives its id; or what's wrong with `config`, and nothing is opened.
+	fn panel_open(&self, config: Value) -> Result<PanelId, String> {
+		let config = Self::panel_table(config)?;
+		if config.field("children").is_none() {
+			return Err(String::from("`children` is needed: the panel's nodes, which may be none"));
+		}
+		let id = self.panels().next_id();
+		self.show_panel(id, Panels::merged(LuaTable::default(), &config), true)?;
+		Ok(id)
+	}
+
+	/// Merges `config` into what panel `id` was given (see [`Panels::merged`]); or what's wrong, and nothing changes.
+	fn panel_set_config(&self, id: PanelId, config: Value) -> Result<(), String> {
+		let config = Self::panel_table(config)?;
+		let given = self.panels().given(id).cloned().ok_or_else(|| Self::no_panel(id))?;
+		let new_place = config.get("place").is_some();
+		self.show_panel(id, Panels::merged(given, &config), new_place)
+	}
+
+	/// What panel `id` was given, merged, without the defaults filled in.
+	fn panel_get_config(&self, id: PanelId) -> Result<Value, String> {
+		let given = self.panels().given(id).cloned().ok_or_else(|| Self::no_panel(id))?;
+		Ok(given.into_value())
+	}
+
+	/// Closes panel `id` and every window in its slots.
+	fn panel_close(&self, id: PanelId) -> Result<(), String> {
+		let windows = {
+			let panels = self.panels();
+			panels.given(id).ok_or_else(|| Self::no_panel(id))?;
+			panels.windows(id).to_vec()
+		};
+
+		let slotted = windows.clone();
+		self.on_main(move |app| {
+			app.editor.remove_panel(id);
+			for win in &slotted {
+				app.slotted.remove(win);
+			}
+			app.refresh();
+		})?;
+		self.panels().remove(id);
+		// One that's closed already is left as it is.
+		for win in windows {
+			self.nvim.win_close(win, true).ok();
+		}
+		Ok(())
+	}
+
+	/// Shows panel `id` with config `given`, in place of what it had: checks it, places it, gets its colors from Neovim
+	/// and gives it to the editor. Its place is resolved again if `new_place`, or the first time; otherwise it keeps the
+	/// one it has. A mistake changes nothing.
+	fn show_panel(&self, id: PanelId, given: LuaTable, new_place: bool) -> Result<(), String> {
+		let config: PanelConfig = decode(given.clone().into_value())?;
+		config.validate()?;
+		let windows = config.windows();
+		for win in &windows {
+			self.check_slot(id, *win)?;
+		}
+
+		// Resolved when given, so one by the cursor stays where the cursor was.
+		let kept = self.panels().place(id).filter(|_| !new_place);
+		let place = match kept {
+			Some(place) => place,
+			None => {
+				let place = self.resolve_place(given.get("place"), "place")?;
+				place::place(place.as_ref()).map_err(|mistake| format!("`place`: {mistake}"))?
+			},
+		};
+		if let Place::Relative { relative: Relative::Win(win), .. } = place
+			&& windows.contains(&win)
+		{
+			return Err(format!("`place` is relative to window {}, which the panel places", win.0));
+		}
+
+		let settings_outline = self.on_main(|app| app.settings.window.outline.highlight.clone())?;
+		let outline = config.outline.as_ref().and_then(|outline| outline.highlight.clone());
+		let outline_color = self.highlight_color(&outline.unwrap_or(settings_outline), "fg")?;
+		let background = self.highlight_color(&config.highlight, "bg")?;
+
+		let leaving = self.panels().windows(id).to_vec();
+		let slotted = windows.clone();
+		self.on_main(move |app| {
+			let (outline_color, background) =
+				(outline_color.unwrap_or(app.editor.foreground()), background.unwrap_or(app.editor.background()));
+			let style = settings::panel_style(&app.settings, &config).frame(|_| outline_color, background);
+			app.editor.set_panel(id, place, panel::panel(&config, style));
+			for win in &leaving {
+				app.slotted.remove(win);
+			}
+			app.slotted.extend(&slotted);
+			app.refresh();
+		})?;
+
+		let mut changed: Vec<i64> = self.panels().windows(id).iter().chain(&windows).map(|win| win.0).collect();
+		self.panels().keep(id, given, windows, place);
+		// In a slot or out of one, a window's style changes, though nothing Lua sends about it does.
+		changed.sort_unstable();
+		changed.dedup();
+		self.nvim
+			.exec_lua::<()>("require('sarthi.floats').send_again(...)", (changed,))
+			.map_err(Self::neovim_error)
+	}
+
+	/// Whether `win` can go in a slot of panel `id`: an external window, in no other panel's slot, without a place of
+	/// its own.
+	fn check_slot(&self, id: PanelId, win: Window) -> Result<(), String> {
+		let external = self.is_external(win).map_err(|_| format!("window {} doesn't exist", win.0))?;
+		if !external {
+			return Err(format!("window {} isn't external: only external windows go in a panel", win.0));
+		}
+		if let Some(other) = self.panels().panel_of(win).filter(|other| *other != id) {
+			return Err(format!("window {} is in panel {} already", win.0, other.0));
+		}
+		let placed = self.given().get(&win).is_some_and(|given| given.place.is_some());
+		if placed {
+			return Err(format!("window {} has a `sarthi.place` of its own, but a panel places it", win.0));
+		}
+		Ok(())
+	}
+
+	/// The color `attribute` (`fg` or `bg`) of highlight group `group`, as `0xRRGGBB`, if it has one.
+	fn highlight_color(&self, group: &str, attribute: &str) -> Result<Option<u32>, String> {
+		let code =
+			"local group, attribute = ...\nreturn vim.api.nvim_get_hl(0, { name = group, link = false })[attribute]";
+		self.nvim.exec_lua(code, (group, attribute)).map_err(Self::neovim_error)
+	}
 }
 
 impl Api {
@@ -360,6 +523,16 @@ impl Api {
 	/// Why a request couldn't be answered when sarthi or Neovim is closing.
 	fn closing() -> String {
 		String::from("sarthi is closing")
+	}
+
+	/// `config` as a panel's config table, or what's wrong with it.
+	fn panel_table(config: Value) -> Result<LuaTable, String> {
+		LuaTable::of(config.clone()).ok_or_else(|| format!("the config takes a table, not a {}", lua_type(&config)))
+	}
+
+	/// The mistake of asking for panel `id`, which isn't open.
+	fn no_panel(id: PanelId) -> String {
+		format!("sarthi has no panel {}", id.0)
 	}
 
 	/// `config` without its `sarthi` table, for Neovim, and the table.

@@ -20,11 +20,12 @@ Its `padding`, `outline`, `rounded_corners` and `shadow` take a window's `sarthi
 settings' `window` sections, like a window opened with `require('sarthi').api`. The windows in its slots take none of
 those settings, only their own values, since the panel draws the frame.
 
-A rename box like VS Code's, a field over a hint, placed under the cursor:
+A rename box like VS Code's, a field over a hint, placed under the cursor. The field is entered after the panel opens:
+entered first, it would be the window the cursor is in, and the panel would be placed relative to its own slot.
 
 ```lua
 local api, ui = require('sarthi').api, require('sarthi').ui
-local field = api.nvim_open_win(field_buf, true, { external = true, width = 30, height = 1, sarthi = {
+local field = api.nvim_open_win(field_buf, false, { external = true, width = 30, height = 1, sarthi = {
   padding = { enabled = true, size = { top = 3, bottom = 3, left = 4, right = 4 } },
   outline = { enabled = true, width = 1, highlight = 'SarthiInputFocus' },
   rounded_corners = { enabled = true, radius = 2 },
@@ -41,4 +42,5 @@ local panel = ui.panel_open({
   shadow = { enabled = true, blur = 16, opacity = 0.9, offset = { 0, 4 } },
   children = { { type = 'slot', win = field }, { type = 'slot', win = hint } },
 })
+vim.api.nvim_set_current_win(field)
 ```

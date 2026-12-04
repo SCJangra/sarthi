@@ -16,6 +16,11 @@ pub struct CmdheightChangedArgs {
 	pub rows: u32,
 }
 
+/// The colorscheme changed (`ColorScheme`), so the colors of the panels' highlight groups are asked for again.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct ColorschemeChangedArgs {}
+
 /// A window that closed (`WinClosed`), so what sarthi kept about it can go.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(test, derive(PartialEq))]

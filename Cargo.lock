@@ -2091,6 +2091,7 @@ dependencies = [
  "sarthi-renderer",
  "sarthi-rpc",
  "sarthi-text",
+ "sarthi-ui",
  "serde",
  "smart-default",
  "smol",

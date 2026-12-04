@@ -3,8 +3,8 @@
 use editor::{FloatStyle, OutlineStyle};
 use renderer::{Edges, Motion, Shadow};
 use rpc::sarthi::{
-	Filetypes, FloatWindow, ScrollAnimationSettings, ScrolledWindow, Settings, WindowOptions, WindowSettings,
-	WindowVariable,
+	Filetypes, FloatWindow, PanelConfig, ScrollAnimationSettings, ScrolledWindow, Settings, ShadowSettings,
+	WindowOptions, WindowSettings, WindowVariable,
 };
 use text::UnderlineSize;
 
@@ -41,7 +41,21 @@ pub fn window_scroll(
 /// How floating or external window `window` looks besides its cells, with `options` from its `w:sarthi`, in logical
 /// pixels (see [`style`]).
 pub fn float_style(settings: &Settings, window: &FloatWindow, options: &WindowOptions) -> FloatStyle {
-	let mut style = style(&settings.window.with(options), &window.filetype, window.winblend);
+	window_style(&settings.window.with(options), window)
+}
+
+/// How external window `window`, in a panel's slot, looks besides its cells: [`float_style`], with only what `options`
+/// from its `w:sarthi` give it. The panel draws the frame, so the settings' padding, outline, corners and shadow would
+/// be drawn twice.
+pub fn slotted_style(settings: &Settings, window: &FloatWindow, options: &WindowOptions) -> FloatStyle {
+	let mut own = settings.window.with(&WindowOptions { managed: Some(false), ..options.clone() });
+	own.shadow = ShadowSettings { enabled: false, ..ShadowSettings::default() }.with(&options.shadow);
+	window_style(&own, window)
+}
+
+/// How floating or external window `window` looks besides its cells, with `settings` for it.
+fn window_style(settings: &WindowSettings, window: &FloatWindow) -> FloatStyle {
+	let mut style = style(settings, &window.filetype, window.winblend);
 
 	// In the color Neovim has for its highlight group, which sarthi may not know.
 	if let Some(outline) = &mut style.outline {
@@ -51,6 +65,22 @@ pub fn float_style(settings: &Settings, window: &FloatWindow, options: &WindowOp
 	// Its background around its cells, whatever they're highlighted with.
 	let blend = window.winblend.min(100) as u8;
 	FloatStyle { parent: window.parent, background: window.background, blend, ..style }
+}
+
+/// How a panel giving `config` looks around its content, in logical pixels: its own padding, outline, corners and
+/// shadow, and for those it doesn't give, the settings', like a window opened with `require('sarthi').api`. Its colors
+/// are its outline's highlight group's, which [`FloatStyle::frame`] resolves.
+pub fn panel_style(settings: &Settings, config: &PanelConfig) -> FloatStyle {
+	let options = WindowOptions {
+		managed: Some(true),
+		shadow: config.shadow.clone().unwrap_or_default(),
+		outline: config.outline.clone().unwrap_or_default(),
+		rounded_corners: config.rounded_corners.clone().unwrap_or_default(),
+		padding: config.padding.clone().unwrap_or_default(),
+		..WindowOptions::default()
+	};
+	let blend = config.blend.clamp(0, 100) as u8;
+	FloatStyle { blend, ..style(&settings.window.with(&options), "", 0) }
 }
 
 /// How floating and external windows look until sarthi learns about them: as one with no `w:sarthi`.
@@ -103,7 +133,7 @@ pub fn underlines(settings: &Settings) -> UnderlineSize {
 mod tests {
 	use rpc::neovim::Window;
 	use rpc::sarthi::{
-		Animation, Filetypes, FloatWindow, OutlineOptions, PaddingOptions, PaddingSides, PaddingSize,
+		Animation, Filetypes, FloatWindow, OutlineOptions, PaddingOptions, PaddingSides, PaddingSize, PanelConfig,
 		RoundedCornerOptions, ScrollAnimationOptions, ScrolledWindow, Settings, ShadowOptions, WindowOptions,
 		WindowVariable,
 	};
@@ -309,5 +339,59 @@ mod tests {
 		let linear = scroll(ScrollAnimationOptions { curve: Some(Animation::None), ..Default::default() });
 		let animation = slides(&Settings::default(), "lua", &linear);
 		assert_eq!(animation.map(|animation| animation.curve), Some(Animation::None));
+	}
+
+	#[test]
+	fn slotted_windows_have_only_their_own_frame() {
+		let mut settings = Settings::default();
+		settings.window.outline.enabled = true;
+		settings.window.padding.enabled = true;
+		settings.window.rounded_corners.enabled = true;
+		let managed = WindowOptions { managed: Some(true), ..Default::default() };
+
+		// Without a panel, the settings' frame and shadow; in a slot, none of it.
+		let style = super::float_style(&settings, &float("lua"), &managed);
+		assert!(
+			style.outline.is_some() && style.padding.is_some() && style.corners.is_some() && style.shadow.is_some()
+		);
+		let style = super::slotted_style(&settings, &float("lua"), &managed);
+		assert_eq!((style.outline, style.padding, style.corners, style.shadow), (None, None, None, None));
+
+		// What the window gives itself, it keeps.
+		let own = WindowOptions {
+			managed: Some(true),
+			outline: OutlineOptions { enabled: Some(true), width: Some(2.0), ..Default::default() },
+			shadow: ShadowOptions { enabled: Some(true), ..Default::default() },
+			..Default::default()
+		};
+		let style = super::slotted_style(&settings, &float("lua"), &own);
+		assert_eq!(style.outline.map(|outline| outline.width), Some(2.0));
+		assert!(style.shadow.is_some() && style.padding.is_none());
+	}
+
+	#[test]
+	fn panels_take_the_window_settings_under_their_own() {
+		let mut settings = Settings::default();
+		settings.window.outline.enabled = true;
+
+		// The settings' outline and shadow, as for a window opened with `require('sarthi').api`.
+		let style = super::panel_style(&settings, &PanelConfig::default());
+		assert_eq!(
+			style.outline.map(|outline| (outline.width, outline.highlight)),
+			Some((1.0, String::from("FloatBorder")))
+		);
+		assert!(style.shadow.is_some() && style.padding.is_none());
+
+		// Its own values over them, key by key, and its blend.
+		let config = PanelConfig {
+			outline: Some(OutlineOptions { width: Some(2.0), ..Default::default() }),
+			padding: Some(PaddingOptions { enabled: Some(true), size: Some(PaddingSize::All(4.0)) }),
+			shadow: Some(ShadowOptions { enabled: Some(false), ..Default::default() }),
+			blend: 20,
+			..PanelConfig::default()
+		};
+		let style = super::panel_style(&settings, &config);
+		assert_eq!(style.outline.map(|outline| outline.width), Some(2.0));
+		assert_eq!((style.padding, style.shadow, style.blend), (Some(renderer::Edges::all(4.0)), None, 20));
 	}
 }
