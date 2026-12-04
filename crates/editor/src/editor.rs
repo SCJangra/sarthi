@@ -6,9 +6,10 @@ pub use redraw::Redraw;
 
 use renderer::{Edges, Layer};
 use rpc::neovim::{CellText, Grid, OptionSetEvent, OptionValue, RedrawNotification, Window};
-use rpc::sarthi::{CursorAnimationSettings, ScrollAnimationSettings};
+use rpc::sarthi::{CursorAnimationSettings, PanelId, ScrollAnimationSettings};
 use smart_default::SmartDefault;
 use text::{CellSize, FontId};
+use ui::Panel;
 
 use crate::cursor::CursorState;
 use crate::decoration::FloatStyle;
@@ -151,6 +152,18 @@ impl Editor {
 	/// now.
 	pub fn set_external_place(&mut self, win: Window, place: Place) {
 		self.stale |= self.screen.set_external_place(win, place, self.cursor_grid);
+	}
+
+	/// Shows panel `id`, laid out and framed as `panel` says and placed by `place`, in place of what it was. The
+	/// external windows in its slots are placed by it from now on, not by their own places. One placed by the cursor
+	/// goes where the cursor is now.
+	pub fn set_panel(&mut self, id: PanelId, place: Place, panel: Panel<Window>) {
+		self.stale |= self.screen.set_panel(id, place, panel, self.cursor_grid);
+	}
+
+	/// Stops showing panel `id`. The windows in its slots go back to their own places.
+	pub fn remove_panel(&mut self, id: PanelId) {
+		self.stale |= self.screen.remove_panel(id);
 	}
 
 	/// Sets how many rows the command line takes at the bottom of the screen (`'cmdheight'`).

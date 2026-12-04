@@ -27,6 +27,13 @@ impl<K> Panel<K> {
 		&self.style
 	}
 
+	/// The keys of its leaves, in order, shown or not.
+	pub fn leaves(&self) -> Vec<&K> {
+		let mut leaves = Vec::new();
+		self.content.children.iter().for_each(|child| child.collect_leaves(&mut leaves));
+		leaves
+	}
+
 	/// Whether it's shown, which it is while one of its leaves is.
 	pub fn is_shown(&self, size_of: &impl Fn(&K) -> Option<[u32; 2]>) -> bool {
 		self.content.children.iter().any(|child| child.shows_a_leaf(size_of))
@@ -143,6 +150,7 @@ mod tests {
 		let panel = rename_widget();
 		let none = |_: &u32| None;
 
+		assert_eq!(panel.leaves(), vec![&1, &2]);
 		assert!(panel.is_shown(&size_of));
 		assert!(!panel.is_shown(&none));
 		assert_eq!(panel.size(&none, 1.0), [10, 10]);

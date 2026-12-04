@@ -38,6 +38,14 @@ impl<K> Node<K> {
 		}
 	}
 
+	/// Adds the keys of the leaves in it to `leaves`, in order.
+	pub fn collect_leaves<'a>(&'a self, leaves: &mut Vec<&'a K>) {
+		match self {
+			Node::Container(container) => container.children.iter().for_each(|child| child.collect_leaves(leaves)),
+			Node::Leaf(key) => leaves.push(key),
+		}
+	}
+
 	/// Whether a leaf in it is shown.
 	pub fn shows_a_leaf(&self, size_of: &impl Fn(&K) -> Option<[u32; 2]>) -> bool {
 		match self {

@@ -3,12 +3,14 @@
 
 mod grid_position;
 mod place;
+mod placed_panel;
 mod placement;
 mod pointer;
 mod viewport;
 
 pub use grid_position::GridPosition;
 pub use place::{Anchor, Place, Relative};
+pub(crate) use placed_panel::PlacedPanel;
 pub(crate) use placement::Placement;
 pub use pointer::Pointer;
 pub(crate) use viewport::Viewport;
@@ -17,9 +19,10 @@ use std::collections::HashMap;
 
 use renderer::{Decoration, Edges, Layer, LayerShadow, Rect, RenderCell, Scroll};
 use rpc::neovim::{CellText, Grid, GridCell as NvimGridCell, WinViewportEvent, Window};
-use rpc::sarthi::ScrollAnimationSettings;
+use rpc::sarthi::{PanelId, ScrollAnimationSettings};
 use smart_default::SmartDefault;
 use text::{CellSize, FontId};
+use ui::Panel;
 
 use crate::cursor::CursorStyle;
 use crate::decoration::Decorations;
@@ -68,6 +71,12 @@ pub(crate) struct Screen {
 	/// The fonts of external windows that have their own, and the size of their cells, by window (see
 	/// [`Screen::set_external_font`]).
 	external_fonts: HashMap<Window, (FontId, CellSize)>,
+
+	/// The panels shown, by id (see [`Screen::set_panel`]).
+	panels: HashMap<PanelId, PlacedPanel>,
+
+	/// The panel each window in a slot is in, which places it instead of its own place.
+	slots: HashMap<Window, PanelId>,
 }
 
 impl Screen {
@@ -112,12 +121,28 @@ impl Screen {
 	/// Where external window `win` goes, and whether that changed. One placed by the cursor goes where the cursor in
 	/// grid `cursor_grid` is now.
 	pub fn set_external_place(&mut self, win: Window, place: Place, cursor_grid: Grid) -> bool {
-		let cursor = self.grids.get(&cursor_grid).and_then(|grid| {
-			let (row, col) = self.grid_origin(cursor_grid)?;
-			Some((row + grid.cursor_row, col + grid.cursor_col))
-		});
-		let place = place.at_cursor(cursor.unwrap_or((0, 0)));
+		let place = place.at_cursor(self.cursor_cell(cursor_grid));
 		self.places.insert(win, place) != Some(place)
+	}
+
+	/// Shows panel `id`, laid out and framed as `panel` says and placed by `place`, in place of what it was, and gives
+	/// whether that changed. The windows in its slots are placed by it from now on. One placed by the cursor goes where
+	/// the cursor in grid `cursor_grid` is now.
+	pub fn set_panel(&mut self, id: PanelId, place: Place, panel: Panel<Window>, cursor_grid: Grid) -> bool {
+		let place = place.at_cursor(self.cursor_cell(cursor_grid));
+		self.slots.retain(|_, of| *of != id);
+		for win in panel.leaves() {
+			self.slots.insert(*win, id);
+		}
+
+		let placed = PlacedPanel { place, panel };
+		self.panels.insert(id, placed.clone()) != Some(placed)
+	}
+
+	/// Stops showing panel `id`, and gives whether it was shown. The windows in its slots go back to their own places.
+	pub fn remove_panel(&mut self, id: PanelId) -> bool {
+		self.slots.retain(|_, of| *of != id);
+		self.panels.remove(&id).is_some()
 	}
 
 	/// Sets how many rows the command line takes at the bottom of the screen, and gives whether that changed.
@@ -511,10 +536,7 @@ impl Screen {
 	/// attached floats, external windows placed relative to another external window, and so on, share its shadow if
 	/// it's the same, so windows put together read as one. It's drawn with the first of them, under all of them.
 	fn external_shadows(&self, placed: &[(Grid, &Placement)]) -> HashMap<Grid, LayerShadow> {
-		let grid_of = |win: Window| {
-			let (&grid, _) = self.viewports.iter().find(|(_, viewport)| viewport.win == Some(win))?;
-			matches!(self.placements.get(&grid), Some(Placement::External { .. })).then_some(grid)
-		};
+		let grid_of = |win: Window| self.external_grid_of(win);
 		// The external window it's placed relative to, if any, and on from there, a few at most so a loop ends.
 		let root = |mut win: Window| {
 			for _ in 0..8 {
@@ -562,20 +584,46 @@ impl Screen {
 		// Placed with its frame, like Neovim places a floating window with its border, its cells inside it.
 		let frame = self.decorations.frame_of(win);
 		let outer = [size[0] + frame.left + frame.right, size[1] + frame.top + frame.bottom];
-		let [x, y] = self.external_place(win, outer, depth);
+		let in_slot = self.slots.get(&win).and_then(|panel| self.slot_corner(*panel, win, depth));
+		let [x, y] = in_slot.unwrap_or_else(|| {
+			let place = self.places.get(&win).copied().unwrap_or(Place::Center);
+			self.place_box(place, outer, depth)
+		});
 		Rect::new(x + frame.left, y + frame.top, size[0], size[1])
 	}
 
-	/// Where external window `win`, `outer` pixels with its frame, is placed, as its frame's top-left corner. A window
-	/// it's placed relative to counts from that window's text, inside its frame, border and winbar, like Neovim's
-	/// floats do.
-	fn external_place(&self, win: Window, outer: [u32; 2], depth: u32) -> [u32; 2] {
+	/// Where window `win`, in a slot of panel `id`, is placed by the panel, as its frame's top-left corner, if the
+	/// panel's shown. `depth` is as for [`Screen::external_rect_within`].
+	fn slot_corner(&self, id: PanelId, win: Window, depth: u32) -> Option<[u32; 2]> {
+		let PlacedPanel { place, panel } = self.panels.get(&id)?;
+		let (size_of, scale) = (|win: &Window| self.slot_size(*win), self.decorations.scale());
+		let corner = self.place_box(*place, panel.size(&size_of, scale), depth);
+		let placed = panel.place(corner, &size_of, scale);
+		placed.into_iter().find(|(slot, _)| **slot == win).map(|(_, corner)| corner)
+	}
+
+	/// The size of external window `win` with its frame, in pixels, as a panel lays it out, if it's shown.
+	fn slot_size(&self, win: Window) -> Option<[u32; 2]> {
+		let id = self.external_grid_of(win)?;
+		let (grid, cell, frame) = (&self.grids.get(&id)?, self.cell_of(id), self.decorations.frame_of(win));
+		Some([grid.width * cell.width + frame.left + frame.right, grid.height * cell.height + frame.top + frame.bottom])
+	}
+
+	/// The grid of external window `win`, if it's shown.
+	fn external_grid_of(&self, win: Window) -> Option<Grid> {
+		let (&grid, _) = self.viewports.iter().find(|(_, viewport)| viewport.win == Some(win))?;
+		matches!(self.placements.get(&grid), Some(Placement::External { .. })).then_some(grid)
+	}
+
+	/// Where a box `outer` pixels large, an external window or a panel with its frame, goes at `place`, as its frame's
+	/// top-left corner. A window it's placed relative to counts from that window's text, inside its frame, border and
+	/// winbar, like Neovim's floats do. `depth` is as for [`Screen::external_rect_within`].
+	fn place_box(&self, place: Place, outer: [u32; 2], depth: u32) -> [u32; 2] {
 		// Above the command line, like Neovim keeps floating windows.
 		let screen = self.grids.get(&Grid::GLOBAL).map_or([0, 0], |grid| {
 			let rows = (grid.height).saturating_sub(self.command_rows);
 			[grid.width * self.cell.width, rows * self.cell.height]
 		});
-		let place = self.places.get(&win).copied().unwrap_or(Place::Center);
 
 		// A window's text's top-left corner and cells, by its grid, since every window has a viewport.
 		let origin = |win: Window| {
@@ -676,6 +724,16 @@ impl Screen {
 			Placement::External { .. } | Placement::Hidden => None,
 		}
 	}
+
+	/// The cell of the screen the cursor in grid `cursor_grid` is in, or the top-left one if that grid isn't on the
+	/// screen's cells.
+	fn cursor_cell(&self, cursor_grid: Grid) -> (u32, u32) {
+		let cursor = self.grids.get(&cursor_grid).and_then(|grid| {
+			let (row, col) = self.grid_origin(cursor_grid)?;
+			Some((row + grid.cursor_row, col + grid.cursor_col))
+		});
+		cursor.unwrap_or((0, 0))
+	}
 }
 
 impl Screen {
@@ -699,7 +757,7 @@ mod tests {
 	use renderer::{Edges, Layer, Shadow};
 	use rpc::neovim::{
 		CellText, Grid, GridCell, GridDestroyEvent, GridLineEvent, HlAttrDefineEvent, HlAttrs, HlGroupSetEvent, HlId,
-		RedrawNotification, WinCloseEvent, WinHideEvent, WinViewportMarginsEvent,
+		RedrawNotification, WinCloseEvent, WinHideEvent, WinViewportMarginsEvent, Window,
 	};
 	use rpc::sarthi::{Animation, ScrollAnimationSettings, ScrollOverride, Span};
 	use serde::de::IgnoredAny;
@@ -709,6 +767,9 @@ mod tests {
 		CELL, FG, external, float, float_at_level, flush, goto, line, messages, middle, placement, resize, screen,
 		scroll_of, shadow_of, viewport, win_of, win_pos,
 	};
+	use rpc::sarthi::PanelId;
+	use ui::{Align, Direction, FrameStyle, Node, Panel};
+
 	use crate::{Anchor, Editor, FloatStyle, GridPosition, OutlineStyle, Place, Pointer, Redraw, Relative};
 
 	#[test]
@@ -1578,5 +1639,125 @@ mod tests {
 		assert_eq!(at(3, 4), Some(GridPosition { grid: Grid(3), row: 0, col: 4 }));
 		assert_eq!(at(2, 4), Some(GridPosition { grid: Grid(1), row: 2, col: 4 }));
 		assert_eq!(editor.screen.grid_origin(Grid(3)), Some((3, 0)));
+	}
+
+	/// External windows 4 (2×1 cells) and 5 (3×1) of 8×16 cells, in a column panel 1 placed by `place`, 2 pixels apart
+	/// and inside 2 pixels of padding, their right edges lined up.
+	fn panel_of_two(editor: &mut Editor, place: Place) {
+		let events =
+			vec![viewport(4, 10, 0), resize(4, 2, 1), external(4), viewport(5, 10, 0), resize(5, 3, 1), external(5)];
+		flush(editor, events);
+		let style = FrameStyle { padding: Some(Edges::all(2.0)), ..FrameStyle::default() };
+		let children = vec![Node::Leaf(win_of(4)), Node::Leaf(win_of(5))];
+		editor.set_panel(PanelId(1), place, Panel::new(Direction::Column, 2.0, Align::End, children, style));
+	}
+
+	fn at_cell(row: f64, col: f64) -> Place {
+		Place::Relative {
+			relative: Relative::Editor,
+			anchor: Anchor::NorthWest,
+			row,
+			col,
+			offset: [0.0; 2],
+			fixed: false,
+		}
+	}
+
+	fn corner(redraw: &Redraw, id: u64) -> (u32, u32) {
+		let layer = redraw.layers.iter().find(|layer| layer.id == id).expect("it's drawn");
+		(layer.x, layer.y)
+	}
+
+	#[test]
+	fn windows_in_a_panel_go_where_it_lays_them_out() {
+		let mut editor = screen();
+		panel_of_two(&mut editor, at_cell(1.0, 1.0));
+
+		// The panel is 28×38 at (8, 16), so its content box starts at (10, 18): 5 is the widest, 4 is lined up with its
+		// right edge, and 5 is 2 pixels below 4.
+		let redraw = editor.refresh().expect("placed");
+		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((18, 18), (10, 36)));
+
+		// The mouse finds them where they are.
+		assert_eq!(editor.grid_cell(Grid(5), 10.0 + 8.0, 36.0), Some((0, 1)));
+		assert_eq!(editor.grid_cell(Grid(4), 18.0, 18.0), Some((0, 0)));
+
+		// A window placed relative to a slotted one follows it.
+		flush(&mut editor, vec![viewport(6, 10, 0), resize(6, 1, 1), external(6)]);
+		let below = Place::Relative {
+			relative: Relative::Win(win_of(5)),
+			anchor: Anchor::NorthWest,
+			row: 1.0,
+			col: 0.0,
+			offset: [0.0; 2],
+			fixed: false,
+		};
+		editor.set_external_place(win_of(6), below);
+		assert_eq!(corner(&editor.refresh().expect("placed"), 6), (10, 52));
+
+		// Without the panel, they go back to their own places, centered here.
+		editor.remove_panel(PanelId(1));
+		let redraw = editor.refresh().expect("removed");
+		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((32, 32), (28, 32)));
+	}
+
+	#[test]
+	fn panels_are_placed_like_external_windows() {
+		let mut editor = screen();
+
+		// Centered without a place: a 28×38 panel on an 80×80 screen.
+		panel_of_two(&mut editor, Place::Center);
+		assert_eq!(corner(&editor.refresh().expect("placed"), 5), (26 + 2, 21 + 2 + 16 + 2));
+
+		// Kept on the screen.
+		editor.set_panel(PanelId(1), at_cell(0.0, 9.0), two_windows());
+		assert_eq!(corner(&editor.refresh().expect("placed"), 5), (52 + 2, 2 + 16 + 2));
+
+		// By the cursor, where it is when placed, and it stays there.
+		flush(&mut editor, vec![win_pos(2, 0, 0), goto(2, 1, 2)]);
+		let cursor = Place::Relative {
+			relative: Relative::Cursor,
+			anchor: Anchor::NorthWest,
+			row: 1.0,
+			col: 0.0,
+			offset: [0.0; 2],
+			fixed: false,
+		};
+		editor.set_panel(PanelId(1), cursor, two_windows());
+		assert_eq!(corner(&editor.refresh().expect("placed"), 5), (2 * 8 + 2, 2 * 16 + 2 + 16 + 2));
+		assert_eq!(corner(&flush(&mut editor, vec![goto(2, 0, 0)]), 5), (2 * 8 + 2, 2 * 16 + 2 + 16 + 2));
+	}
+
+	/// Panel 1 of [`panel_of_two`], to place again.
+	fn two_windows() -> Panel<Window> {
+		let style = FrameStyle { padding: Some(Edges::all(2.0)), ..FrameStyle::default() };
+		let children = vec![Node::Leaf(win_of(4)), Node::Leaf(win_of(5))];
+		Panel::new(Direction::Column, 2.0, Align::End, children, style)
+	}
+
+	#[test]
+	fn a_panel_lays_out_again_when_its_windows_change() {
+		let mut editor = screen();
+		panel_of_two(&mut editor, at_cell(1.0, 1.0));
+		let _ = editor.refresh();
+
+		// 4 grows past 5, which now lines up with 4's right edge.
+		let redraw = flush(&mut editor, vec![resize(4, 4, 1)]);
+		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((10, 18), (18, 36)));
+
+		// Hidden, 4 takes no space or gap.
+		let hide = RedrawNotification::WinHide(vec![WinHideEvent { grid: Grid(4) }]);
+		assert_eq!(corner(&flush(&mut editor, vec![hide]), 5), (10, 18));
+
+		// Destroyed, the same.
+		flush(&mut editor, vec![external(4)]);
+		let destroy = RedrawNotification::GridDestroy(vec![GridDestroyEvent { grid: Grid(4) }]);
+		assert_eq!(corner(&flush(&mut editor, vec![destroy]), 5), (10, 18));
+
+		// At scale 2, its gap and padding are twice as many pixels.
+		flush(&mut editor, vec![viewport(4, 10, 0), resize(4, 2, 1), external(4)]);
+		editor.set_scale(2.0);
+		let redraw = editor.refresh().expect("scaled");
+		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((8 + 4 + 8, 16 + 4), (8 + 4, 16 + 4 + 16 + 4)));
 	}
 }
