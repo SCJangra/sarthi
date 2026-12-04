@@ -6,9 +6,10 @@ pub use style::{FloatStyle, OutlineStyle};
 
 use std::collections::HashMap;
 
-use renderer::{Edges, Outline, Rect, Shadow};
+use renderer::{Edges, Layer, Rect, Shadow};
 use rpc::neovim::Window;
 use smart_default::SmartDefault;
+use ui::FrameStyle;
 
 use crate::highlight::HighlightState;
 
@@ -68,57 +69,36 @@ impl Decorations {
 
 	/// The shadow `win` casts, if any, in physical pixels.
 	pub fn shadow_of(&self, win: Window) -> Option<Shadow> {
-		let shadow = self.style_of(win).shadow?;
-		let scale = self.scale;
-		Some(Shadow { blur: shadow.blur * scale, offset: shadow.offset.map(|offset| offset * scale), ..shadow })
+		self.sizes_of(win).shadow(self.scale)
 	}
 
-	/// The outline of external window `win`, if it has one, in physical pixels. It's drawn in its own color, or else
-	/// in the text color of its highlight group in `highlights`.
-	pub fn outline_of(&self, win: Window, highlights: &HighlightState) -> Option<Outline> {
-		let outline = self.style_of(win).outline.as_ref()?;
-		let group = || highlights.resolve(highlights.group(&outline.highlight)).foreground;
-		let color = outline.color.unwrap_or_else(group);
-		Some(Outline { width: outline.width * self.scale, color })
-	}
-
-	/// The radius of external window `win`'s corners, in physical pixels, or 0 for square ones.
-	pub fn corners_of(&self, win: Window) -> f32 {
-		self.style_of(win).corners.map_or(0.0, |radius| radius * self.scale)
-	}
-
-	/// External window `win`'s padding, in whole physical pixels.
-	pub fn padding_of(&self, win: Window) -> Edges<u32> {
-		let padding = self.style_of(win).padding.unwrap_or_default();
-		padding.map(|size| (size * self.scale).round().max(0.0) as u32)
+	/// Frames `layer`, external window `win`'s, as its style says, in physical pixels: its outline, in its own color
+	/// or else the text color of its highlight group in `highlights`, its corners, its padding, and its background, its
+	/// own or else Neovim's default one.
+	pub fn decorate(&self, win: Window, highlights: &HighlightState, layer: &mut Layer) {
+		let outline_color = |group: &str| highlights.resolve(highlights.group(group)).foreground;
+		let frame = self.style_of(win).frame(outline_color, highlights.defaults().background);
+		frame.decorate(layer, self.scale);
 	}
 
 	/// How wide external window `win`'s frame is on each side, in pixels, which is its padding and outline.
 	pub fn frame_of(&self, win: Window) -> Edges<u32> {
-		let outline = self.outline_width(win);
-		self.padding_of(win).map(|padding| padding + outline)
+		self.sizes_of(win).frame(self.scale)
 	}
 
 	/// What casts external window `win`'s shadow, from its cells at `rect` in pixels. It is its outer edge, which is its
 	/// outline's around its padding.
 	pub fn shadow_area(&self, win: Window, rect: Rect<u32>) -> Rect<u32> {
-		rect.outset(self.frame_of(win))
+		self.sizes_of(win).shadow_area(rect, self.scale)
 	}
 
-	/// The radius of the corners of what casts external window `win`'s shadow (see [`Decorations::shadow_area`]). Its
-	/// outline goes around its rounded corners, so they're rounder by its width.
+	/// The radius of the corners of what casts external window `win`'s shadow (see [`Decorations::shadow_area`]).
 	pub fn shadow_radius(&self, win: Window) -> f32 {
-		let radius = self.corners_of(win);
-		if radius > 0.0 { radius + self.outline_width(win) as f32 } else { 0.0 }
+		self.sizes_of(win).shadow_radius(self.scale)
 	}
 
-	/// The width of external window `win`'s outline in whole physical pixels, or 0 without one.
-	fn outline_width(&self, win: Window) -> u32 {
-		let width = self
-			.style_of(win)
-			.outline
-			.as_ref()
-			.map_or(0.0, |outline| outline.width * self.scale);
-		width.round().max(0.0) as u32
+	/// `win`'s look as a framed box, for its sizes only: its colors don't change any, so they're left black.
+	fn sizes_of(&self, win: Window) -> FrameStyle {
+		self.style_of(win).frame(|_| 0, 0)
 	}
 }

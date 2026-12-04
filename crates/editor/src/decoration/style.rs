@@ -1,5 +1,6 @@
-use renderer::{Edges, Shadow};
+use renderer::{Edges, Outline, Shadow};
 use rpc::neovim::Window;
+use ui::FrameStyle;
 
 /// How a floating or external window looks besides its cells, in logical pixels.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -27,6 +28,25 @@ pub struct FloatStyle {
 
 	/// The floating window it's attached to, like a scrollbar to its menu: it shares that window's shadow.
 	pub parent: Option<Window>,
+}
+
+impl FloatStyle {
+	/// Its look as a framed box. Its outline is in its own color, or else in `outline_color` of its highlight group, and
+	/// its background is its own, or else `background`.
+	pub fn frame(&self, outline_color: impl FnOnce(&str) -> u32, background: u32) -> FrameStyle {
+		let outline = self.outline.as_ref().map(|outline| Outline {
+			width: outline.width,
+			color: outline.color.unwrap_or_else(|| outline_color(&outline.highlight)),
+		});
+		FrameStyle {
+			shadow: self.shadow,
+			outline,
+			corners: self.corners,
+			padding: self.padding,
+			background: self.background.unwrap_or(background),
+			blend: self.blend,
+		}
+	}
 }
 
 /// A line around a floating or external window, in logical pixels.

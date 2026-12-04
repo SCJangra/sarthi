@@ -2126,6 +2126,7 @@ dependencies = [
  "sarthi-renderer",
  "sarthi-rpc",
  "sarthi-text",
+ "sarthi-ui",
  "serde",
  "smart-default",
  "tracing",
@@ -2175,6 +2176,14 @@ dependencies = [
  "swash",
  "thiserror 2.0.18",
  "zeno",
+]
+
+[[package]]
+name = "sarthi-ui"
+version = "0.1.0"
+dependencies = [
+ "sarthi-renderer",
+ "sarthi-text",
 ]
 
 [[package]]

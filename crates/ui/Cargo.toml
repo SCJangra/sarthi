@@ -1,0 +1,11 @@
+[package]
+name = "sarthi-ui"
+version = { workspace = true }
+edition = { workspace = true }
+
+[dependencies]
+renderer = { workspace = true }
+text = { workspace = true }
+
+[lints]
+workspace = true

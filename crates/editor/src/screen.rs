@@ -22,7 +22,7 @@ use smart_default::SmartDefault;
 use text::{CellSize, FontId};
 
 use crate::cursor::CursorStyle;
-use crate::decoration::{Decorations, FloatStyle};
+use crate::decoration::Decorations;
 use crate::grid::GridState;
 use crate::highlight::HighlightState;
 use crate::preedit::Preedit;
@@ -418,11 +418,7 @@ impl Screen {
 		let rect = self.external_rect(id, win);
 		(layer.x, layer.y) = (rect.x, rect.y);
 		layer.shadow = shadow;
-		layer.outline = self.decorations.outline_of(win, highlights);
-		layer.corner_radius = self.decorations.corners_of(win);
-		layer.padding = self.decorations.padding_of(win);
-		let style: &FloatStyle = self.decorations.style_of(win);
-		layer.padding_background = (style.background.unwrap_or(highlights.defaults().background), style.blend);
+		self.decorations.decorate(win, highlights, layer);
 	}
 
 	/// How the text of grid `id`, `width` × `height` cells, scrolled since the last flush, if it did.

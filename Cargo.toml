@@ -6,6 +6,7 @@ members = [
 	"crates/rpc",
 	"crates/sarthi",
 	"crates/text",
+	"crates/ui",
 ]
 resolver = "3"
 
@@ -17,6 +18,7 @@ editor = { package = "sarthi-editor", path = "crates/editor" }
 renderer = { package = "sarthi-renderer", path = "crates/renderer" }
 text = { package = "sarthi-text", path = "crates/text" }
 rpc = { package = "sarthi-rpc", path = "crates/rpc" }
+ui = { package = "sarthi-ui", path = "crates/ui" }
 rmp = "0.8"
 rmp-serde = "1"
 rmpv = { version = "1", features = ["with-serde"] }
