@@ -79,8 +79,8 @@ impl Panels {
 	pub fn without(&self, win: Window) -> Option<(PanelId, LuaTable)> {
 		let id = self.panel_of(win)?;
 		let mut given = self.given.get(&id)?.clone();
-		if let Some(children) = given.get("children").cloned() {
-			given.insert("children", Self::without_slot(children, win));
+		if let Some(child) = given.remove("child").and_then(|child| Self::without_slot(child, win)) {
+			given.insert("child", child);
 		}
 		Some((id, given))
 	}
@@ -96,7 +96,7 @@ impl Panels {
 
 impl Panels {
 	/// `given` with `config` merged into it, like `nvim_win_set_config()`. Each key given replaces its value, the
-	/// sections merge key by key, and `children` replaces the whole tree.
+	/// sections merge key by key, and `child` replaces the whole tree.
 	pub fn merged(mut given: LuaTable, config: &LuaTable) -> LuaTable {
 		for (key, value) in config.iter() {
 			let section = Self::SECTIONS.contains(&key).then(|| given.table(key)).flatten();
@@ -113,21 +113,23 @@ impl Panels {
 		given
 	}
 
-	/// `nodes`, a list of a panel's nodes, without the slot of `win`, also in the containers among them.
-	fn without_slot(nodes: Value, win: Window) -> Value {
-		let Value::Array(nodes) = nodes else { return nodes };
-		let kept = nodes.into_iter().filter_map(|node| {
-			let Some(mut table) = LuaTable::of(node.clone()) else { return Some(node) };
-			let slot = table.get("type").and_then(Value::as_str) == Some("slot");
-			if slot && table.get("win").and_then(Value::as_i64) == Some(win.0) {
-				return None;
-			}
-			if let Some(children) = table.get("children").cloned() {
-				table.insert("children", Self::without_slot(children, win));
-			}
-			Some(table.into_value())
-		});
-		Value::Array(kept.collect())
+	/// `node`, one of a panel's nodes, without the slot of `win`, also in the containers in it; or nothing if it's that
+	/// slot.
+	fn without_slot(node: Value, win: Window) -> Option<Value> {
+		let Some(mut table) = LuaTable::of(node.clone()) else { return Some(node) };
+		let slot = table.get("type").and_then(Value::as_str) == Some("slot");
+		if slot && table.get("win").and_then(Value::as_i64) == Some(win.0) {
+			return None;
+		}
+
+		if let Some(Value::Array(children)) = table.get("children").cloned() {
+			let kept = children
+				.into_iter()
+				.filter_map(|child| Self::without_slot(child, win))
+				.collect();
+			table.insert("children", Value::Array(kept));
+		}
+		Some(table.into_value())
 	}
 }
 
@@ -145,6 +147,10 @@ mod tests {
 		LuaTable::of(Value::Map(map)).expect("it's a map")
 	}
 
+	fn column(nodes: Vec<Value>) -> Value {
+		table(vec![("type", Value::from("column")), ("children", Value::Array(nodes))]).into_value()
+	}
+
 	fn slot(win: i64) -> Value {
 		table(vec![("type", Value::from("slot")), ("win", Value::from(win))]).into_value()
 	}
@@ -153,24 +159,24 @@ mod tests {
 	fn configs_merge_like_window_configs() {
 		let outline = table(vec![("enabled", Value::from(true)), ("width", Value::from(1))]).into_value();
 		let given = table(vec![
-			("gap", Value::from(4)),
+			("highlight", Value::from("Pmenu")),
 			("outline", outline),
-			("children", Value::Array(vec![slot(1000), slot(1001)])),
+			("child", column(vec![slot(1000), slot(1001)])),
 		]);
 		let config = table(vec![
-			("align", Value::from("center")),
+			("blend", Value::from(20)),
 			("outline", table(vec![("width", Value::from(2))]).into_value()),
-			("children", Value::Array(vec![slot(1001)])),
+			("child", slot(1001)),
 		]);
 
 		let merged = Panels::merged(given, &config);
 
-		// Kept, added, a section merged key by key, and the children replaced.
-		assert_eq!(merged.get("gap"), Some(&Value::from(4)));
-		assert_eq!(merged.get("align"), Some(&Value::from("center")));
+		// Kept, added, a section merged key by key, and the child replaced.
+		assert_eq!(merged.get("highlight"), Some(&Value::from("Pmenu")));
+		assert_eq!(merged.get("blend"), Some(&Value::from(20)));
 		let outline = merged.table("outline").expect("it's a table");
 		assert_eq!((outline.get("enabled"), outline.get("width")), (Some(&Value::from(true)), Some(&Value::from(2))));
-		assert_eq!(merged.get("children"), Some(&Value::Array(vec![slot(1001)])));
+		assert_eq!(merged.get("child"), Some(&slot(1001)));
 	}
 
 	#[test]
@@ -191,28 +197,39 @@ mod tests {
 	fn a_closed_window_leaves_its_panel() {
 		let mut panels = Panels::default();
 		let row = table(vec![("type", Value::from("row")), ("children", Value::Array(vec![slot(1001), slot(1002)]))]);
-		let given = table(vec![("children", Value::Array(vec![slot(1000), row.into_value()]))]);
+		let given = table(vec![("child", column(vec![slot(1000), row.into_value()]))]);
 		panels.keep(PanelId(1), given, vec![Window(1000), Window(1001), Window(1002)], Place::Center);
 
 		assert_eq!(panels.forget(Window(1001)), Some(PanelId(1)));
 		assert_eq!(panels.forget(Window(2000)), None);
 
 		let row = table(vec![("type", Value::from("row")), ("children", Value::Array(vec![slot(1002)]))]);
-		let children = panels.given(PanelId(1)).and_then(|given| given.get("children").cloned());
-		assert_eq!(children, Some(Value::Array(vec![slot(1000), row.into_value()])));
+		let child = panels.given(PanelId(1)).and_then(|given| given.get("child").cloned());
+		assert_eq!(child, Some(column(vec![slot(1000), row.into_value()])));
 		assert_eq!(panels.windows(PanelId(1)), [Window(1000), Window(1002)]);
 		assert_eq!(panels.panel_of(Window(1002)), Some(PanelId(1)));
 	}
 
 	#[test]
+	fn a_closed_window_in_the_only_slot_leaves_it_empty() {
+		let mut panels = Panels::default();
+		panels.keep(PanelId(1), table(vec![("child", slot(1000))]), vec![Window(1000)], Place::Center);
+
+		assert_eq!(panels.forget(Window(1000)), Some(PanelId(1)));
+
+		assert!(panels.given(PanelId(1)).is_some_and(|given| given.get("child").is_none()));
+		assert!(panels.windows(PanelId(1)).is_empty());
+	}
+
+	#[test]
 	fn a_window_can_be_taken_out_without_changing_the_panel() {
 		let mut panels = Panels::default();
-		let given = table(vec![("children", Value::Array(vec![slot(1000), slot(1001)]))]);
+		let given = table(vec![("child", column(vec![slot(1000), slot(1001)]))]);
 		panels.keep(PanelId(1), given, vec![Window(1000), Window(1001)], Place::Center);
 
 		let (id, given) = panels.without(Window(1001)).expect("it's in panel 1");
 
-		assert_eq!((id, given.get("children")), (PanelId(1), Some(&Value::Array(vec![slot(1000)]))));
+		assert_eq!((id, given.get("child")), (PanelId(1), Some(&column(vec![slot(1000)]))));
 		assert_eq!(panels.windows(PanelId(1)), [Window(1000), Window(1001)]);
 		assert!(panels.without(Window(2000)).is_none());
 	}

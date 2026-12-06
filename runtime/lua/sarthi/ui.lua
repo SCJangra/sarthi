@@ -2,16 +2,16 @@ local rpc = require('sarthi.rpc')
 
 local ui = {}
 
----Opens a panel, a box Sarthi draws, framed like an external window, that lays out external windows in a column or a
----row. Returns its id, counted from 1 and never reused. A mistake in `config` is an error, and nothing is opened.
----@param config table The panel's config (`PanelConfig`), with `place`, `direction`, `gap`, `align`, `children`, `highlight`, `blend`, `padding`, `outline`, `rounded_corners` and `shadow`.
+---Opens a panel, a box Sarthi draws, framed like an external window, that lays out external windows in rows and
+---columns. Returns its id, counted from 1 and never reused. A mistake in `config` is an error, and nothing is opened.
+---@param config table The panel's config (`PanelConfig`), with `place`, `child`, `highlight`, `blend`, `padding`, `outline`, `rounded_corners` and `shadow`.
 ---@return integer
 function ui.panel_open(config)
   return (rpc.request('panel_open', config))
 end
 
 ---Merges `config` into what panel `panel` was given, like `vim.api.nvim_win_set_config()`. Each key given replaces its
----value, the sections `place`, `padding`, `outline`, `rounded_corners` and `shadow` merge key by key, and `children`
+---value, the sections `place`, `padding`, `outline`, `rounded_corners` and `shadow` merge key by key, and `child`
 ---replaces the whole tree. A window taken out of its slot stays open where it was.
 ---@param panel integer The panel.
 ---@param config table What to merge into its config.

@@ -27,17 +27,8 @@ pub struct PanelConfig {
 	/// Where its outer box goes, like an external window's `sarthi.place`; centered if left out.
 	pub place: Option<WindowPlace>,
 
-	/// The axis its children follow.
-	pub direction: PanelDirection,
-
-	/// Logical pixels between each shown child and the next.
-	pub gap: f32,
-
-	/// Where its children go across its axis.
-	pub align: PanelAlign,
-
-	/// What's in it, in order along its axis. `panel_open` needs it; it may be empty.
-	pub children: Option<Vec<PanelNode>>,
+	/// What's in it, a slot or a row or column of more nodes. `panel_open` needs it.
+	pub child: Option<PanelNode>,
 
 	/// The highlight group whose background color is the panel's background.
 	#[default(String::from("NormalFloat"))]
@@ -104,17 +95,6 @@ pub struct PanelContainer {
 	pub children: Vec<PanelNode>,
 }
 
-/// The axis a panel's children follow.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PanelDirection {
-	/// Top to bottom.
-	#[default]
-	Column,
-	/// Left to right.
-	Row,
-}
-
 /// Where a container's children go across its axis.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -129,17 +109,16 @@ pub enum PanelAlign {
 }
 
 impl PanelConfig {
-	/// How deep a panel's tree goes, the panel itself being the first level.
+	/// How deep a panel's tree goes, its child being the first level.
 	pub const MAX_DEPTH: usize = 8;
 
 	/// Whether the values make sense, beyond their types, as far as they can be told without Neovim. The error names the
-	/// first that doesn't by its key, e.g. `children[2].gap`.
+	/// first that doesn't by its key, e.g. `child.children[2].gap`.
 	///
 	/// # Errors
 	///
 	/// Fails with what doesn't make sense, e.g. a negative gap or a window in two slots.
 	pub fn validate(&self) -> Result<(), String> {
-		check(self.gap >= 0.0, "gap must be 0 or more")?;
 		check((0..=100).contains(&self.blend), "blend must be from 0 to 100")?;
 		let options = WindowOptions {
 			managed: Some(true),
@@ -151,55 +130,50 @@ impl PanelConfig {
 		};
 		WindowSettings::default().with(&options).validate()?;
 
-		let children = self.children.as_deref().unwrap_or_default();
-		PanelNode::validate_all("children", children, 2, &mut HashSet::new())
+		let Some(child) = &self.child else { return Ok(()) };
+		child.validate("child", 1, &mut HashSet::new())
 	}
 
 	/// The windows in its slots, in order.
 	pub fn windows(&self) -> Vec<Window> {
 		let mut windows = Vec::new();
-		PanelNode::collect_windows(self.children.as_deref().unwrap_or_default(), &mut windows);
+		if let Some(child) = &self.child {
+			child.collect_windows(&mut windows);
+		}
 		windows
 	}
 }
 
 impl PanelNode {
-	/// Checks `nodes`, at `depth` in the tree under the key `path`, and that no window in them is in `windows` already,
-	/// adding theirs.
-	fn validate_all(
-		path: &str,
-		nodes: &[PanelNode],
-		depth: usize,
-		windows: &mut HashSet<Window>,
-	) -> Result<(), String> {
-		for (name, node) in numbered(path, nodes) {
-			match node {
-				PanelNode::Slot(PanelSlot { win }) => {
-					check(win.0 != 0, &format!("{name}.win must name a window, not 0"))?;
-					check(windows.insert(*win), &format!("window {} is in two slots, the second at {name}", win.0))?;
-				},
-				PanelNode::Row(container) | PanelNode::Column(container) => {
-					let max = PanelConfig::MAX_DEPTH;
-					check(depth <= max, &format!("{name} is too deep: panels nest at most {max} levels"))?;
-					check(container.gap >= 0.0, &format!("{name}.gap must be 0 or more"))?;
-					let padding = container.padding.map_or([0.0; 4], PaddingSize::sides);
-					check(padding.iter().all(|side| *side >= 0.0), &format!("{name}.padding can't be negative"))?;
-					Self::validate_all(&format!("{name}.children"), &container.children, depth + 1, windows)?;
-				},
-			}
+	/// Checks it, at `depth` in the tree under the key `name`, and that no window in it is in `windows` already, adding
+	/// its own.
+	fn validate(&self, name: &str, depth: usize, windows: &mut HashSet<Window>) -> Result<(), String> {
+		match self {
+			PanelNode::Slot(PanelSlot { win }) => {
+				check(win.0 != 0, &format!("{name}.win must name a window, not 0"))?;
+				check(windows.insert(*win), &format!("window {} is in two slots, the second at {name}", win.0))
+			},
+			PanelNode::Row(container) | PanelNode::Column(container) => {
+				let max = PanelConfig::MAX_DEPTH;
+				check(depth <= max, &format!("{name} is too deep: panels nest at most {max} levels"))?;
+				check(container.gap >= 0.0, &format!("{name}.gap must be 0 or more"))?;
+				let padding = container.padding.map_or([0.0; 4], PaddingSize::sides);
+				check(padding.iter().all(|side| *side >= 0.0), &format!("{name}.padding can't be negative"))?;
+
+				let path = format!("{name}.children");
+				numbered(&path, &container.children)
+					.try_for_each(|(name, child)| child.validate(&name, depth + 1, windows))
+			},
 		}
-		Ok(())
 	}
 
-	/// Adds the windows in `nodes`' slots to `windows`, in order.
-	fn collect_windows(nodes: &[PanelNode], windows: &mut Vec<Window>) {
-		for node in nodes {
-			match node {
-				PanelNode::Slot(PanelSlot { win }) => windows.push(*win),
-				PanelNode::Row(container) | PanelNode::Column(container) => {
-					Self::collect_windows(&container.children, windows);
-				},
-			}
+	/// Adds the windows in its slots to `windows`, in order.
+	fn collect_windows(&self, windows: &mut Vec<Window>) {
+		match self {
+			PanelNode::Slot(PanelSlot { win }) => windows.push(*win),
+			PanelNode::Row(container) | PanelNode::Column(container) => {
+				container.children.iter().for_each(|child| child.collect_windows(windows));
+			},
 		}
 	}
 }
@@ -208,7 +182,7 @@ impl PanelNode {
 mod tests {
 	use rmpv::Value;
 
-	use super::{PanelAlign, PanelConfig, PanelContainer, PanelDirection, PanelNode, PanelSlot};
+	use super::{PanelAlign, PanelConfig, PanelContainer, PanelNode, PanelSlot};
 	use crate::{PaddingSize, ShadowOptions, Window};
 
 	fn table(fields: Vec<(&str, Value)>) -> Value {
@@ -234,23 +208,19 @@ mod tests {
 
 	#[test]
 	fn defaults() {
-		let config = decode(vec![("children", Value::Array(Vec::new()))]).unwrap();
+		let config = decode(vec![("child", slot(1000))]).unwrap();
 
-		assert_eq!((config.direction, config.gap, config.align), (PanelDirection::Column, 0.0, PanelAlign::Start));
 		assert_eq!((config.highlight.as_str(), config.blend), ("NormalFloat", 0));
 		assert_eq!((config.place, config.padding, config.shadow), (None, None, None));
-		assert_eq!(config.children, Some(Vec::new()));
-		assert_eq!(decode(vec![]).unwrap().children, None);
+		assert_eq!(config.child, Some(PanelNode::Slot(PanelSlot { win: Window(1000) })));
+		assert_eq!(decode(vec![]).unwrap().child, None);
 	}
 
 	#[test]
 	fn every_key() {
 		let config = decode(vec![
 			("place", table(vec![("center", Value::from(true))])),
-			("direction", Value::from("row")),
-			("gap", Value::from(4)),
-			("align", Value::from("center")),
-			("children", Value::Array(vec![slot(1000)])),
+			("child", slot(1000)),
 			("highlight", Value::from("Pmenu")),
 			("blend", Value::from(20)),
 			("padding", table(vec![("size", Value::from(4))])),
@@ -260,7 +230,6 @@ mod tests {
 		])
 		.unwrap();
 
-		assert_eq!((config.direction, config.gap, config.align), (PanelDirection::Row, 4.0, PanelAlign::Center));
 		assert_eq!((config.highlight.as_str(), config.blend), ("Pmenu", 20));
 		assert_eq!(config.place.and_then(|place| place.center), Some(true));
 		assert_eq!(config.padding.and_then(|padding| padding.size), Some(PaddingSize::All(4.0)));
@@ -278,81 +247,72 @@ mod tests {
 			("children", Value::Array(vec![slot(1001)])),
 		]);
 		let column = table(vec![("type", Value::from("column")), ("children", Value::Array(Vec::new()))]);
-		let config = decode(vec![("children", Value::Array(vec![slot(1000), nested, column]))]).unwrap();
+		let config =
+			decode(vec![("child", row(vec![("children", Value::Array(vec![slot(1000), nested, column]))]))]).unwrap();
 
 		let padding = decode(vec![("padding", table(vec![("size", table(vec![("left", Value::from(5))]))]))])
 			.unwrap()
 			.padding
 			.and_then(|padding| padding.size);
 		let Some(PaddingSize::Sides(left)) = padding else { panic!("{padding:?}") };
-		let row = PanelContainer {
+		let nested = PanelContainer {
 			gap: 2.0,
 			align: PanelAlign::End,
 			padding: Some(PaddingSize::Sides(left)),
 			children: vec![PanelNode::Slot(PanelSlot { win: Window(1001) })],
 		};
 		let column = PanelContainer { gap: 0.0, align: PanelAlign::Start, padding: None, children: Vec::new() };
-		let expected =
-			vec![PanelNode::Slot(PanelSlot { win: Window(1000) }), PanelNode::Row(row), PanelNode::Column(column)];
-		assert_eq!(config.children, Some(expected));
+		let children =
+			vec![PanelNode::Slot(PanelSlot { win: Window(1000) }), PanelNode::Row(nested), PanelNode::Column(column)];
+		let expected = PanelContainer { gap: 0.0, align: PanelAlign::Start, padding: None, children };
+		assert_eq!(config.child, Some(PanelNode::Row(expected)));
 		assert_eq!(config.windows(), vec![Window(1000), Window(1001)]);
 	}
 
 	#[test]
 	fn unknown_keys_and_types() {
-		assert!(
-			decode(vec![("gaps", Value::from(4))])
-				.unwrap_err()
-				.contains("unknown field `gaps`")
-		);
-		assert!(
-			decode(vec![("direction", Value::from("diagonal"))])
-				.unwrap_err()
-				.contains("unknown variant `diagonal`")
-		);
+		for key in ["gap", "direction", "children"] {
+			let error = decode(vec![(key, Value::from(4))]).unwrap_err();
+			assert!(error.contains(&format!("unknown field `{key}`")), "{error}");
+		}
 
-		let label = table(vec![("type", Value::from("label"))]);
-		let error = decode(vec![("children", Value::Array(vec![label]))]).unwrap_err();
+		let error = decode(vec![("child", table(vec![("type", Value::from("label"))]))]).unwrap_err();
 		assert!(error.contains("unknown variant `label`"), "{error}");
 
 		let slot = table(vec![("type", Value::from("slot")), ("win", Value::from(1000)), ("gap", Value::from(1))]);
-		let error = decode(vec![("children", Value::Array(vec![slot]))]).unwrap_err();
+		let error = decode(vec![("child", slot)]).unwrap_err();
 		assert!(error.contains("unknown field `gap`"), "{error}");
 
-		let error = decode(vec![(
-			"children",
-			Value::Array(vec![row(vec![("children", Value::Array(Vec::new())), ("win", Value::from(1))])]),
-		)])
-		.unwrap_err();
+		let error = decode(vec![("child", row(vec![("children", Value::Array(Vec::new())), ("win", Value::from(1))]))])
+			.unwrap_err();
 		assert!(error.contains("unknown field `win`"), "{error}");
 	}
 
 	#[test]
 	fn checks() {
 		let children = |nodes| ("children", Value::Array(nodes));
+		let root = |nodes| vec![("child", row(vec![children(nodes)]))];
 		let nested_gap = row(vec![("gap", Value::from(-1)), children(Vec::new())]);
 		assert_eq!(
-			checked(vec![children(vec![slot(1000), nested_gap])]),
-			Err(String::from("children[2].gap must be 0 or more"))
+			checked(root(vec![slot(1000), nested_gap])),
+			Err(String::from("child.children[2].gap must be 0 or more"))
 		);
-		assert_eq!(checked(vec![("gap", Value::from(-1))]), Err(String::from("gap must be 0 or more")));
+		let gap = row(vec![("gap", Value::from(-1)), children(Vec::new())]);
+		assert_eq!(checked(vec![("child", gap)]), Err(String::from("child.gap must be 0 or more")));
 		assert_eq!(checked(vec![("blend", Value::from(101))]), Err(String::from("blend must be from 0 to 100")));
 
 		let padding = row(vec![("padding", Value::from(-2)), children(Vec::new())]);
-		assert_eq!(checked(vec![children(vec![padding])]), Err(String::from("children[1].padding can't be negative")));
+		assert_eq!(checked(vec![("child", padding)]), Err(String::from("child.padding can't be negative")));
 		let padding = table(vec![("size", Value::from(-2))]);
 		assert_eq!(checked(vec![("padding", padding)]), Err(String::from("padding.size can't be negative")));
 		let shadow = table(vec![("opacity", Value::from(2))]);
 		assert_eq!(checked(vec![("shadow", shadow)]), Err(String::from("shadow.opacity must be from 0 to 1")));
 
-		assert_eq!(
-			checked(vec![children(vec![slot(0)])]),
-			Err(String::from("children[1].win must name a window, not 0"))
-		);
+		assert_eq!(checked(vec![("child", slot(0))]), Err(String::from("child.win must name a window, not 0")));
 		let twice = row(vec![children(vec![slot(1000)])]);
 		assert_eq!(
-			checked(vec![children(vec![slot(1000), twice])]),
-			Err(String::from("window 1000 is in two slots, the second at children[2].children[1]"))
+			checked(root(vec![slot(1000), twice])),
+			Err(String::from("window 1000 is in two slots, the second at child.children[2].children[1]"))
 		);
 	}
 
@@ -363,11 +323,11 @@ mod tests {
 			for _ in 0..levels {
 				node = row(vec![("children", Value::Array(vec![node]))]);
 			}
-			vec![("children", Value::Array(vec![node]))]
+			vec![("child", node)]
 		};
 
-		assert_eq!(checked(nested(7)), Ok(()));
-		let error = checked(nested(8)).unwrap_err();
+		assert_eq!(checked(nested(8)), Ok(()));
+		let error = checked(nested(9)).unwrap_err();
 		assert!(error.ends_with("is too deep: panels nest at most 8 levels"), "{error}");
 	}
 }

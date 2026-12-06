@@ -14,7 +14,7 @@ use crate::utils::pixels::whole_pixels;
 ///
 /// Its children are `gap` apart, `padding` inside its edges, and placed across the axis by `align`, in logical pixels.
 /// It's as big as its shown children with their gaps and its padding.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Container<K> {
 	/// The axis its children follow.
 	pub direction: Direction,
@@ -26,6 +26,19 @@ pub struct Container<K> {
 	pub align: Align,
 	/// What's in it, in order along its axis.
 	pub children: Vec<Node<K>>,
+}
+
+// By hand, since deriving it would need `K: Default`, yet an empty container has no key.
+impl<K> Default for Container<K> {
+	fn default() -> Self {
+		Self {
+			direction: Direction::default(),
+			gap: 0.0,
+			padding: Edges::all(0.0),
+			align: Align::default(),
+			children: Vec::new(),
+		}
+	}
 }
 
 impl<K> Container<K> {

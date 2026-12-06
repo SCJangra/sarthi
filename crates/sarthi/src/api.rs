@@ -391,8 +391,8 @@ impl Api {
 	/// Opens a panel with `config`, and gives its id; or what's wrong with `config`, and nothing is opened.
 	fn panel_open(&self, config: Value) -> Result<PanelId, String> {
 		let config = Self::panel_table(config)?;
-		if config.field("children").is_none() {
-			return Err(String::from("`children` is needed: the panel's nodes, which may be none"));
+		if config.field("child").is_none() {
+			return Err(String::from("`child` is needed: the slot, row or column the panel holds"));
 		}
 		let id = self.panels().next_id();
 		self.show_panel(id, Panels::merged(LuaTable::default(), &config), true)?;

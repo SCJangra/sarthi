@@ -50,7 +50,7 @@ pub enum Request {
 	PanelOpen(PanelOpenArgs),
 
 	/// Merges `config` into what a panel was given, like `nvim_win_set_config()`. Each key given replaces its value, the
-	/// sections merge key by key, and `children` replaces the whole tree.
+	/// sections merge key by key, and `child` replaces the whole tree.
 	PanelSetConfig(PanelSetConfigArgs),
 
 	/// What a panel was given, merged, without the defaults filled in.

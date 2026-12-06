@@ -1,7 +1,7 @@
 use renderer::{Edges, Layer, Rect};
 use text::{CellSize, FontId};
 
-use crate::{Align, Container, Direction, FrameStyle, Node};
+use crate::{FrameStyle, Node};
 
 /// A box Sarthi draws, framed like an external window, that lays out leaves, e.g. windows, in rows and columns.
 ///
@@ -9,16 +9,14 @@ use crate::{Align, Container, Direction, FrameStyle, Node};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Panel<K> {
 	/// What's in it, inside its frame, so without padding of its own.
-	content: Container<K>,
+	content: Node<K>,
 	/// How it looks around its content.
 	style: FrameStyle,
 }
 
 impl<K> Panel<K> {
-	/// A panel with `children` laid out along `direction`, `gap` apart and placed across it by `align`, framed by
-	/// `style`.
-	pub fn new(direction: Direction, gap: f32, align: Align, children: Vec<Node<K>>, style: FrameStyle) -> Self {
-		let content = Container { direction, gap, padding: Edges::all(0.0), align, children };
+	/// A panel framed by `style` around `content`.
+	pub fn new(content: Node<K>, style: FrameStyle) -> Self {
 		Self { content, style }
 	}
 
@@ -30,20 +28,19 @@ impl<K> Panel<K> {
 	/// The keys of its leaves, in order, shown or not.
 	pub fn leaves(&self) -> Vec<&K> {
 		let mut leaves = Vec::new();
-		self.content.children.iter().for_each(|child| child.collect_leaves(&mut leaves));
+		self.content.collect_leaves(&mut leaves);
 		leaves
 	}
 
 	/// Whether it's shown, which it is while one of its leaves is.
 	pub fn is_shown(&self, size_of: &impl Fn(&K) -> Option<[u32; 2]>) -> bool {
-		self.content.children.iter().any(|child| child.shows_a_leaf(size_of))
+		self.content.shows_a_leaf(size_of)
 	}
 
 	/// The size of its outer box, frame included, in physical pixels at `scale`, with each leaf's from `size_of`.
 	pub fn size(&self, size_of: &impl Fn(&K) -> Option<[u32; 2]>, scale: f32) -> [u32; 2] {
-		let [width, height] = self.content.measure(size_of, scale);
-		let frame = self.style.frame(scale);
-		[width + frame.left + frame.right, height + frame.top + frame.bottom]
+		let outer = self.content_box([0, 0], size_of, scale).outset(self.style.frame(scale));
+		[outer.width, outer.height]
 	}
 
 	/// Each shown leaf with its top-left corner, for the panel's outer box at `corner`.
@@ -62,7 +59,7 @@ impl<K> Panel<K> {
 	/// Its box inside its frame, for its outer box at `corner`. What casts its shadow is around it (see
 	/// [`FrameStyle::shadow_area`]).
 	pub fn content_box(&self, corner: [u32; 2], size_of: &impl Fn(&K) -> Option<[u32; 2]>, scale: f32) -> Rect<u32> {
-		let [width, height] = self.content.measure(size_of, scale);
+		let [width, height] = self.content.measure(size_of, scale).unwrap_or_default();
 		let frame = self.style.frame(scale);
 		Rect::new(corner[0] + frame.left, corner[1] + frame.top, width, height)
 	}
@@ -100,7 +97,7 @@ mod tests {
 	use renderer::{Edges, Outline, Rect};
 
 	use super::Panel;
-	use crate::{Align, Direction, FrameStyle, Node};
+	use crate::{Container, Direction, FrameStyle, Node};
 
 	/// The rename widget's panel, with the field as leaf 1 and the hint as leaf 2.
 	fn rename_widget() -> Panel<u32> {
@@ -111,7 +108,14 @@ mod tests {
 			background: 0x252526,
 			..FrameStyle::default()
 		};
-		Panel::new(Direction::Column, 4.0, Align::Start, vec![Node::Leaf(1), Node::Leaf(2)], style)
+
+		let column = Container {
+			direction: Direction::Column,
+			gap: 4.0,
+			children: vec![Node::Leaf(1), Node::Leaf(2)],
+			..Container::default()
+		};
+		Panel::new(Node::Container(column), style)
 	}
 
 	/// The field, 30×1 cells of 9×20 with padding 3 and 4 and a 1 pixel outline, and the hint, 39×1 cells of 7×15 with
@@ -154,5 +158,14 @@ mod tests {
 		assert!(panel.is_shown(&size_of));
 		assert!(!panel.is_shown(&none));
 		assert_eq!(panel.size(&none, 1.0), [10, 10]);
+	}
+
+	#[test]
+	fn a_window_alone_fills_it() {
+		let panel = Panel::new(Node::Leaf(2), FrameStyle { padding: Some(Edges::all(4.0)), ..FrameStyle::default() });
+
+		assert_eq!(panel.size(&size_of, 1.0), [278 + 8, 15 + 8]);
+		assert_eq!(panel.place([10, 20], &size_of, 1.0), vec![(&2, [14, 24])]);
+		assert_eq!(panel.size(&|_: &u32| None, 1.0), [8, 8]);
 	}
 }

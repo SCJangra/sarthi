@@ -856,7 +856,7 @@ mod tests {
 		scroll_of, shadow_of, viewport, win_of, win_pos,
 	};
 	use rpc::sarthi::PanelId;
-	use ui::{Align, Direction, FrameStyle, Node, Panel};
+	use ui::{Align, Container, Direction, FrameStyle, Node, Panel};
 
 	use crate::{Anchor, Editor, FloatStyle, GridPosition, OutlineStyle, Place, Pointer, Redraw, Relative};
 
@@ -1737,7 +1737,7 @@ mod tests {
 		flush(editor, events);
 		let style = FrameStyle { padding: Some(Edges::all(2.0)), ..FrameStyle::default() };
 		let children = vec![Node::Leaf(win_of(4)), Node::Leaf(win_of(5))];
-		editor.set_panel(PanelId(1), place, Panel::new(Direction::Column, 2.0, Align::End, children, style));
+		editor.set_panel(PanelId(1), place, column_panel(children, style));
 	}
 
 	fn at_cell(row: f64, col: f64) -> Place {
@@ -1794,7 +1794,7 @@ mod tests {
 		editor.set_panel(PanelId(1), at_cell(1.0, 1.0), two_windows());
 		let only_4 = vec![Node::Leaf(win_of(4))];
 		let style = FrameStyle { padding: Some(Edges::all(2.0)), ..FrameStyle::default() };
-		editor.set_panel(PanelId(1), at_cell(1.0, 1.0), Panel::new(Direction::Column, 2.0, Align::End, only_4, style));
+		editor.set_panel(PanelId(1), at_cell(1.0, 1.0), column_panel(only_4, style));
 		let redraw = editor.refresh().expect("placed");
 		assert_eq!((corner(&redraw, 4), corner(&redraw, 5)), ((10, 18), (10, 36)));
 	}
@@ -1826,11 +1826,18 @@ mod tests {
 		assert_eq!(corner(&flush(&mut editor, vec![goto(2, 0, 0)]), 5), (2 * 8 + 2, 2 * 16 + 2 + 16 + 2));
 	}
 
+	/// A panel of `children` in a column, 2 pixels apart and their right edges lined up.
+	fn column_panel(children: Vec<Node<Window>>, style: FrameStyle) -> Panel<Window> {
+		let column =
+			Container { direction: Direction::Column, gap: 2.0, align: Align::End, children, ..Container::default() };
+		Panel::new(Node::Container(column), style)
+	}
+
 	/// Panel 1 of [`panel_of_two`], to place again.
 	fn two_windows() -> Panel<Window> {
 		let style = FrameStyle { padding: Some(Edges::all(2.0)), ..FrameStyle::default() };
 		let children = vec![Node::Leaf(win_of(4)), Node::Leaf(win_of(5))];
-		Panel::new(Direction::Column, 2.0, Align::End, children, style)
+		column_panel(children, style)
 	}
 
 	#[test]
@@ -1880,11 +1887,7 @@ mod tests {
 			blend: 10,
 		};
 		let children = vec![Node::Leaf(win_of(4)), Node::Leaf(win_of(5))];
-		editor.set_panel(
-			PanelId(1),
-			at_cell(1.0, 1.0),
-			Panel::new(Direction::Column, 2.0, Align::End, children, style),
-		);
+		editor.set_panel(PanelId(1), at_cell(1.0, 1.0), column_panel(children, style));
 
 		// A window framed the same way, to compare.
 		flush(&mut editor, vec![viewport(6, 10, 0), resize(6, 1, 1), external(6)]);
@@ -1933,7 +1936,10 @@ mod tests {
 
 		// Windows shown after their panel was opened are over it all the same.
 		let children = vec![Node::Leaf(win_of(8)), Node::Leaf(win_of(9))];
-		let panel = Panel::new(Direction::Row, 0.0, Align::Start, children, FrameStyle::default());
+		let panel = Panel::new(
+			Node::Container(Container { direction: Direction::Row, children, ..Container::default() }),
+			FrameStyle::default(),
+		);
 		editor.set_panel(PanelId(2), Place::Center, panel);
 		let events =
 			vec![viewport(8, 10, 0), resize(8, 1, 1), external(8), viewport(9, 10, 0), resize(9, 1, 1), external(9)];
@@ -1946,12 +1952,11 @@ mod tests {
 		let mut editor = screen();
 		let _ = editor.refresh();
 
-		let panel =
-			Panel::new(Direction::Column, 0.0, Align::Start, vec![Node::Leaf(win_of(4))], FrameStyle::default());
+		let panel = Panel::new(Node::Leaf(win_of(4)), FrameStyle::default());
 		editor.set_panel(PanelId(1), Place::Center, panel);
 		assert!(!ids(&editor.refresh().expect("placed")).contains(&PANEL_1));
 
-		let empty = Panel::new(Direction::Column, 0.0, Align::Start, Vec::new(), FrameStyle::default());
+		let empty = Panel::new(Node::Container(Container::default()), FrameStyle::default());
 		editor.set_panel(PanelId(1), Place::Center, empty);
 		assert!(!ids(&editor.refresh().expect("placed")).contains(&PANEL_1));
 	}
@@ -2002,8 +2007,7 @@ mod tests {
 			offset: [0.0; 2],
 			fixed: false,
 		};
-		let panel =
-			Panel::new(Direction::Column, 0.0, Align::Start, vec![Node::Leaf(win_of(6))], FrameStyle::default());
+		let panel = Panel::new(Node::Leaf(win_of(6)), FrameStyle::default());
 		editor.set_panel(PanelId(2), below_5, panel.clone());
 
 		// Window 5's text is at (10, 36) in panel 1, so panel 2 is a row below it.
