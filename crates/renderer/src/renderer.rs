@@ -214,9 +214,15 @@ impl Renderer {
 	}
 
 	/// Shows `layers` from the next frame on, drawn in order so later ones cover earlier ones. Text that scrolled
-	/// since the layers shown until now slides to its new place.
+	/// since the layers shown until now slides to its new place, and the cursor moves to its new place.
 	pub fn set_layers(&mut self, layers: Vec<Layer>) {
-		self.scrolls.update(&self.layers, &layers, Instant::now());
+		let now = Instant::now();
+		self.scrolls.update(&self.layers, &layers, now);
+		// Now rather than when a frame is drawn, as layers replaced before that would lose their cursor's motion.
+		if let Some((layer, cursor)) = Renderer::cursor_of(&layers) {
+			self.cursor
+				.update(CursorAnimation::cursor_rect(layer, cursor), cursor.motion, now);
+		}
 		self.layers = layers;
 	}
 
@@ -263,7 +269,7 @@ impl Renderer {
 		let srgb = self.config.format.is_srgb();
 		let (surface, now) = ((self.config.width, self.config.height), Instant::now());
 		// On its way, the cursor is drawn as its shape, with a block's character only where the shape covers its cell.
-		let moving = self.move_cursor(now);
+		let moving = self.moving_cursor(now);
 		self.animating = moving.is_some() || self.scrolls.is_animating(now);
 		let mut pieces = Piece::all(&self.layers, &self.scrolls, surface, now);
 		if let Some((corners, cursor)) = moving {
@@ -334,12 +340,10 @@ impl Renderer {
 }
 
 impl Renderer {
-	/// Moves the cursor animation on to the layers' cursor, and gives the cursor and its corners at `now` (in pixels:
-	/// top-left, top-right, bottom-right, bottom-left) while it's on its way.
-	fn move_cursor(&mut self, now: Instant) -> Option<([[f32; 2]; 4], Cursor)> {
-		let (layer, cursor) = self.layers.iter().find_map(|layer| Some((layer, layer.cursor?)))?;
-		self.cursor
-			.update(CursorAnimation::cursor_rect(layer, cursor), cursor.motion, now);
+	/// The layers' cursor and its corners at `now` (in pixels: top-left, top-right, bottom-right, bottom-left) while
+	/// it's on its way.
+	fn moving_cursor(&self, now: Instant) -> Option<([[f32; 2]; 4], Cursor)> {
+		let (_, cursor) = Renderer::cursor_of(&self.layers)?;
 		if !self.cursor.is_animating(now) {
 			return None;
 		}
@@ -348,6 +352,11 @@ impl Renderer {
 }
 
 impl Renderer {
+	/// The first cursor among `layers`, the one drawn, with its layer.
+	fn cursor_of(layers: &[Layer]) -> Option<(&Layer, Cursor)> {
+		layers.iter().find_map(|layer| Some((layer, layer.cursor?)))
+	}
+
 	/// The GPU of `info` and the graphics API it draws through.
 	fn describe(info: &wgpu::AdapterInfo) -> String {
 		format!("{} through {:?} ({})", info.name, info.backend, info.driver_info)
