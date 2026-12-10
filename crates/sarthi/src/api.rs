@@ -128,6 +128,7 @@ impl Api {
 					Ok(guifont::with_size(value, guifont::checked(points)?))
 				}));
 			},
+			Request::GetFontSize => responder.respond(self.on_main(|app| app.main_font().1)),
 			Request::ChangeFontSize(ChangeFontSizeArgs { delta }) => {
 				responder.respond(self.set_guifont(move |app, value| {
 					guifont::parse(value)?;

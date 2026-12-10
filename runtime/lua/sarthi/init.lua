@@ -28,6 +28,12 @@ function sarthi.set_font_size(points)
   return (rpc.request('set_font_size', points))
 end
 
+---Get current font size set in `guifont`.
+---@return number
+function sarthi.get_font_size()
+  return (rpc.request('get_font_size'))
+end
+
 ---Makes the font `delta` points bigger, or smaller if negative, by setting `:h` in `guifont`, and each window font with
 ---a size of its own (`sarthi.font.size`) too. Sizes stay within 4 to 96 points.
 ---@param delta number Points to add, or to take away if negative.

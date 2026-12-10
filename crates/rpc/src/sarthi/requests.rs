@@ -30,6 +30,9 @@ pub enum Request {
 	/// it.
 	SetFontSize(SetFontSizeArgs),
 
+	/// Get current font size set in `guifont`.
+	GetFontSize,
+
 	/// Makes the font `delta` points bigger, or smaller if negative, by setting `:h` in `guifont`, and each window font
 	/// with a size of its own (`sarthi.font.size`) too. Sizes stay within 4 to 96 points.
 	ChangeFontSize(ChangeFontSizeArgs),
@@ -239,6 +242,9 @@ mod tests {
 		let request = decode("set_font_size", vec![Value::from(14)]).unwrap();
 		let expected = SetFontSizeArgs { points: 14.0 };
 		assert_eq!(request, Request::SetFontSize(expected));
+
+		// No arguments.
+		assert_eq!(decode("get_font_size", vec![]).unwrap(), Request::GetFontSize);
 	}
 
 	#[test]
