@@ -11,9 +11,14 @@
       url = "github:nix-community/fenix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    serena = {
+      url = "github:oraios/serena";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { nixpkgs, flake-utils, fenix, ... }: flake-utils.lib.eachDefaultSystem (system:
+  outputs = { nixpkgs, serena, flake-utils, fenix, ... }: flake-utils.lib.eachDefaultSystem (system:
     let
       pkgs = import nixpkgs { inherit system; };
       fenixLib = fenix.packages.${system};
@@ -55,6 +60,7 @@
 
       devShells.default = pkgs.mkShell {
         packages = with pkgs; [
+          serena.packages.${system}.default
           rustToolchain
           wgsl-analyzer
           nil
