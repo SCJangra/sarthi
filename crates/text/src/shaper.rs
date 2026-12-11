@@ -2,9 +2,11 @@
 
 mod glyph;
 mod segment;
+mod shaped_glyph;
 
 pub use glyph::{Cell, Glyph, GlyphKey};
 use segment::Segment;
+use shaped_glyph::ShapedGlyph;
 
 use crate::fonts::{FaceId, FontId, Fonts};
 use crate::rasterizer::Canvas;
@@ -14,6 +16,9 @@ use crate::rasterizer::Canvas;
 pub struct Shaper {
 	/// harfrust's buffer, kept between rows so its memory is reused.
 	buffer: Option<harfrust::Buffer>,
+
+	/// The glyphs of the segment shaped last, kept between segments so their memory is reused.
+	shaped: Vec<ShapedGlyph>,
 }
 
 impl Shaper {
@@ -37,19 +42,40 @@ impl Shaper {
 			})
 			.collect();
 
+		let cell_width = cell.width as f32;
 		for segment in Segment::split(cells, |text| fonts.run_of(font, text)) {
-			self.shape_segment(fonts, font, &segment, &mut glyphs);
+			// Each cluster starts at its own cell, and its glyphs follow each other from there.
+			let (mut cluster, mut pen) = (usize::MAX, 0.0);
+			for shaped in self.shape_segment(fonts, font, &segment) {
+				if shaped.cluster != cluster {
+					(cluster, pen) = (shaped.cluster, 0.0);
+				}
+				let col = segment.source_of(shaped.cluster);
+				let x = col as f32 * cell_width + pen + shaped.offset;
+				glyphs.push(Glyph { key: shaped.key, x, y: shaped.y, source: col });
+				pen += shaped.advance;
+			}
 		}
 		glyphs
 	}
 
-	/// Shapes `segment` a span at a time, since each span may be drawn with another face, and adds its glyphs.
-	fn shape_segment(&mut self, fonts: &mut Fonts, font: FontId, segment: &Segment, glyphs: &mut Vec<Glyph>) {
+	/// The glyphs of `segment` in set `font`'s text, in the order they're drawn. It's shaped a span at a time, since
+	/// each span may be drawn with another face.
+	fn shape_segment(&mut self, fonts: &mut Fonts, font: FontId, segment: &Segment) -> &[ShapedGlyph] {
+		let mut shaped = std::mem::take(&mut self.shaped);
+		shaped.clear();
+		self.shape_spans(fonts, font, segment, &mut shaped);
+		self.shaped = shaped;
+		&self.shaped
+	}
+
+	/// Adds the glyphs of `segment`'s spans to `shaped` (see [`Shaper::shape_segment`]).
+	fn shape_spans(&mut self, fonts: &mut Fonts, font: FontId, segment: &Segment, shaped: &mut Vec<ShapedGlyph>) {
 		let set = fonts.set(font);
 		// On a whole pixel, so hinted glyphs stay sharp. Rounding down, like cosmic-text did, keeps descenders clear of
 		// underlines, which are placed from the exact baseline.
 		let baseline = set.baseline().floor();
-		let (font_size, cell_width) = (set.size.font_size, set.cell_size().width as f32);
+		let font_size = set.size.font_size;
 		let family = match segment.face {
 			Some(face) => Some(set.family(Some(face)).to_owned()),
 			None => segment.text.chars().next().and_then(|c| fonts.fallback_family(c)),
@@ -60,17 +86,19 @@ impl Shaper {
 			let Some((face, weight)) = fonts.variant(&family, *bold, *italic) else { continue };
 			let text = &segment.text[range.clone()];
 			self.shape_span(fonts, face, weight, text, |cluster, advance, glyph, offset| {
-				let index = range.start + cluster;
-				let col = segment.source_of(index);
-				let key = GlyphKey::Font { face, glyph, size: font_size.to_bits(), weight };
-				let x = col as f32 * cell_width + advance * font_size + offset.0 * font_size;
-				glyphs.push(Glyph { key, x, y: baseline - offset.1 * font_size, source: col });
+				shaped.push(ShapedGlyph {
+					key: GlyphKey::Font { face, glyph, size: font_size.to_bits(), weight },
+					cluster: range.start + cluster,
+					advance: advance * font_size,
+					offset: offset.0 * font_size,
+					y: baseline - offset.1 * font_size,
+				});
 			});
 		}
 	}
 
-	/// Shapes `text` in `face` at `weight`, calling `place` with each glyph's cluster (its byte in `text`), how far it
-	/// is from the start of its cluster, its id and its offset, the distances at a font size of 1 pixel.
+	/// Shapes `text` in `face` at `weight`, calling `place` with each glyph's cluster (its byte in `text`), its advance,
+	/// its id and its offset, the distances at a font size of 1 pixel.
 	fn shape_span(
 		&mut self,
 		fonts: &mut Fonts,
@@ -88,15 +116,9 @@ impl Shaper {
 		buffer.guess_segment_properties();
 		let shaped = harfrust::shape(&harfrust::ShaperFont::new(shaping), &mut buffer, harfrust::ShapeOptions::new());
 		if shaped.is_ok() {
-			// Distance from the start of the glyph's cluster, so each cluster starts at its own cell.
-			let (mut cluster, mut advance) = (u32::MAX, 0.0);
 			for (info, position) in buffer.glyph_infos().iter().zip(buffer.glyph_positions()) {
-				if info.cluster != cluster {
-					(cluster, advance) = (info.cluster, 0.0);
-				}
 				let offset = (position.x_offset as f32 / em, position.y_offset as f32 / em);
-				place(info.cluster as usize, advance, info.glyph_id as u16, offset);
-				advance += position.x_advance as f32 / em;
+				place(info.cluster as usize, position.x_advance as f32 / em, info.glyph_id as u16, offset);
 			}
 		}
 		buffer.clear();
@@ -137,6 +159,17 @@ mod tests {
 		cells[0].bold = true;
 		let glyphs = shaper.shape(&mut fonts, FontId::MAIN, &cells);
 		assert!(matches!(glyphs[0].key, GlyphKey::Font { weight: 700, .. }));
+	}
+
+	#[test]
+	fn shaped_glyphs_carry_their_clusters_and_advances() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let mut segment = Segment::new(Some(0));
+		segment.push(0, "ab", false, false);
+		let shaped = shaper.shape_segment(&mut fonts, FontId::MAIN, &segment);
+		assert_eq!(shaped.iter().map(|glyph| glyph.cluster).collect::<Vec<_>>(), [0, 1]);
+		// JetBrains Mono advances 0.6 em, at 14 pixels.
+		assert!(shaped.iter().all(|glyph| (glyph.advance - 8.4).abs() < 0.01));
 	}
 
 	#[test]
