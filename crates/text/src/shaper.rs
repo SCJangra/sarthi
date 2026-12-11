@@ -64,18 +64,81 @@ impl Shaper {
 
 	/// A line of `spans` in set `font`'s text, each glyph placed after the one before it by its advance, so a
 	/// proportional font is drawn as it's meant to be. A glyph's source is the index of its span.
+	///
+	/// If it's wider than `max_width`, it's cut after the last whole cluster that leaves room for an ellipsis, which
+	/// ends it in the style of the text before it. If not even the ellipsis fits, the line is empty.
 	pub fn shape_line(&mut self, fonts: &mut Fonts, font: FontId, spans: &[Span<'_>], max_width: Option<f32>) -> Line {
-		let mut line = Line::default();
+		let (line, cuts) = self.lay_out(fonts, font, spans);
+		match max_width {
+			Some(max_width) if line.width > max_width => self.cut(fonts, font, spans, line, &cuts, max_width),
+			_ => line,
+		}
+	}
+
+	/// A line of `spans` as [`Shaper::shape_line`] lays it out before it's cut, and where it may be cut: before each
+	/// cluster, as the number of glyphs before it and their width.
+	fn lay_out(&mut self, fonts: &mut Fonts, font: FontId, spans: &[Span<'_>]) -> (Line, Vec<(usize, f32)>) {
+		let (mut line, mut cuts) = (Line::default(), Vec::new());
 		for segment in Segment::split_spans(spans, |text| fonts.face_of(font, text)) {
+			let mut cluster = None;
 			for shaped in self.shape_segment(fonts, font, &segment) {
+				if cluster != Some(shaped.cluster) {
+					cluster = Some(shaped.cluster);
+					cuts.push((line.glyphs.len(), line.width));
+				}
 				let source = segment.source_of(shaped.cluster);
 				line.glyphs
 					.push(Glyph { key: shaped.key, x: line.width + shaped.offset, y: shaped.y, source });
 				line.width += shaped.advance;
 			}
 		}
-		let _ = max_width; // Task 5
-		line
+		(line, cuts)
+	}
+
+	/// `line` of `spans` cut at the last of `cuts` that leaves room for an ellipsis within `max_width`, and ended with
+	/// one in the style of the last glyph kept. It's empty if not even the ellipsis fits.
+	fn cut(
+		&mut self,
+		fonts: &mut Fonts,
+		font: FontId,
+		spans: &[Span<'_>],
+		line: Line,
+		cuts: &[(usize, f32)],
+		max_width: f32,
+	) -> Line {
+		for &(kept, width) in cuts.iter().rev() {
+			// The ellipsis only makes text wider, so text that doesn't fit alone isn't shaped with one.
+			if width > max_width {
+				continue;
+			}
+			let source = line.glyphs[..kept]
+				.last()
+				.or(line.glyphs.first())
+				.map_or(0, |glyph| glyph.source);
+			let ellipsis = self.ellipsis(fonts, font, spans.get(source as usize));
+			if width + ellipsis.width <= max_width {
+				let mut glyphs = line.glyphs;
+				glyphs.truncate(kept);
+				glyphs.extend(
+					ellipsis
+						.glyphs
+						.iter()
+						.map(|glyph| Glyph { x: width + glyph.x, source, ..*glyph }),
+				);
+				return Line { glyphs, width: width + ellipsis.width };
+			}
+		}
+		Line::default()
+	}
+
+	/// An ellipsis in set `font`'s text, in the style of `span`, as `…`, or as `...` if no font has `…`.
+	fn ellipsis(&mut self, fonts: &mut Fonts, font: FontId, span: Option<&Span<'_>>) -> Line {
+		let (bold, italic) = span.map_or((false, false), |span| (span.bold, span.italic));
+		let (ellipsis, _) = self.lay_out(fonts, font, &[Span { text: "…", bold, italic }]);
+		if !ellipsis.glyphs.is_empty() {
+			return ellipsis;
+		}
+		self.lay_out(fonts, font, &[Span { text: "...", bold, italic }]).0
 	}
 
 	/// The glyphs of `segment` in set `font`'s text, in the order they're drawn. It's shaped a span at a time, since
@@ -226,6 +289,56 @@ mod tests {
 		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
 		for spans in [vec![], spans(&[("", false), ("", true)])] {
 			let line = shaper.shape_line(&mut fonts, FontId::MAIN, &spans, None);
+			assert!(line.glyphs.is_empty());
+			assert_eq!(line.width, 0.0);
+		}
+	}
+
+	#[test]
+	fn a_line_that_fits_is_left_whole() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		let whole = shaper.shape_line(&mut fonts, font, &spans(&[("Hello world", false)]), None);
+		let fitted = shaper.shape_line(&mut fonts, font, &spans(&[("Hello world", false)]), Some(whole.width));
+		assert_eq!(fitted, whole);
+	}
+
+	#[test]
+	fn a_long_line_is_cut_with_an_ellipsis() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		let whole = shaper.shape_line(&mut fonts, font, &spans(&[("Hello world", false)]), None);
+		let max = whole.width * 0.6;
+		let cut = shaper.shape_line(&mut fonts, font, &spans(&[("Hello world", false)]), Some(max));
+		let ellipsis = shaper.shape_line(&mut fonts, font, &spans(&[("…", false)]), None);
+		assert!(cut.width <= max);
+		assert_eq!(cut.glyphs.last().unwrap().key, ellipsis.glyphs[0].key);
+		// What's kept is whole glyphs of the uncut line, in place.
+		let kept = &cut.glyphs[..cut.glyphs.len() - 1];
+		assert!(!kept.is_empty());
+		assert_eq!(kept, &whole.glyphs[..kept.len()]);
+	}
+
+	#[test]
+	fn the_ellipsis_takes_the_style_and_span_of_the_last_kept_glyph() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let row = spans(&[("aaaa", false), ("bbbb", true)]);
+		let whole = shaper.shape_line(&mut fonts, FontId::MAIN, &row, None);
+		let cut = shaper.shape_line(&mut fonts, FontId::MAIN, &row, Some(whole.width * 0.8));
+		let ellipsis = shaper.shape_line(&mut fonts, FontId::MAIN, &spans(&[("…", true)]), None);
+		assert!(cut.width <= whole.width * 0.8);
+		let last = cut.glyphs.last().unwrap();
+		assert_eq!(last.source, 1);
+		assert_eq!(last.key, ellipsis.glyphs[0].key);
+		assert!(matches!(last.key, GlyphKey::Font { weight: 700, .. }));
+	}
+
+	#[test]
+	fn too_narrow_for_the_ellipsis_is_an_empty_line() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		for max in [1.0, 0.0, -5.0] {
+			let line = shaper.shape_line(&mut fonts, font, &spans(&[("Hello", false)]), Some(max));
 			assert!(line.glyphs.is_empty());
 			assert_eq!(line.width, 0.0);
 		}
