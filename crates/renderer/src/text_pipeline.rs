@@ -242,7 +242,7 @@ impl TextPipeline {
 						None => self.atlas.insert(queue, &glyph.key, self.rasterizer.image(fonts, &glyph.key))?,
 					};
 					let Some(entry) = entry else { continue };
-					let Some(cell) = row.cells.get(glyph.col as usize) else { continue };
+					let Some(cell) = row.cells.get(glyph.source as usize) else { continue };
 
 					let x = (left + glyph.x).round() + entry.left as f32;
 					let y = (row_top + glyph.y).round() - entry.top as f32;
@@ -331,7 +331,7 @@ impl TextPipeline {
 
 		let mut gaps = Vec::new();
 		for glyph in glyphs {
-			let Some(underline) = cells.get(glyph.col as usize).and_then(|cell| cell.decoration.underline) else {
+			let Some(underline) = cells.get(glyph.source as usize).and_then(|cell| cell.decoration.underline) else {
 				continue;
 			};
 			let (band_top, band_bottom) = Quad::underline_band(underline, cell, lines);

@@ -33,7 +33,7 @@ impl Shaper {
 				let c = Canvas::builtin_char(cell_text.text)?;
 				let key =
 					GlyphKey::Builtin { c, width: cell.width, height: cell.height, thickness: thickness.to_bits() };
-				Some(Glyph { key, x: (col * cell.width) as f32, y: 0.0, col })
+				Some(Glyph { key, x: (col * cell.width) as f32, y: 0.0, source: col })
 			})
 			.collect();
 
@@ -64,7 +64,7 @@ impl Shaper {
 				let col = segment.col_of(index);
 				let key = GlyphKey::Font { face, glyph, size: font_size.to_bits(), weight };
 				let x = col as f32 * cell_width + advance * font_size + offset.0 * font_size;
-				glyphs.push(Glyph { key, x, y: baseline - offset.1 * font_size, col });
+				glyphs.push(Glyph { key, x, y: baseline - offset.1 * font_size, source: col });
 			});
 		}
 	}
@@ -116,7 +116,7 @@ mod tests {
 	fn glyphs_sit_on_their_cells() {
 		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
 		let glyphs = shaper.shape(&mut fonts, FontId::MAIN, &row(&["a", "b", " ", "c"]));
-		let places: Vec<_> = glyphs.iter().map(|glyph| (glyph.col, glyph.x)).collect();
+		let places: Vec<_> = glyphs.iter().map(|glyph| (glyph.source, glyph.x)).collect();
 		assert_eq!(places, [(0, 0.0), (1, 8.0), (2, 16.0), (3, 24.0)]);
 		assert!(glyphs.iter().all(|glyph| glyph.y > 0.0 && glyph.y < 19.0));
 	}
@@ -126,7 +126,7 @@ mod tests {
 		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
 		let glyphs = shaper.shape(&mut fonts, FontId::MAIN, &row(&["-", ">"]));
 		let plain = shaper.shape(&mut fonts, FontId::MAIN, &row(&["-", "x"]));
-		assert_eq!(glyphs.iter().map(|glyph| glyph.col).collect::<Vec<_>>(), [0, 1]);
+		assert_eq!(glyphs.iter().map(|glyph| glyph.source).collect::<Vec<_>>(), [0, 1]);
 		assert_ne!(glyphs[1].key, plain[1].key);
 	}
 
@@ -148,7 +148,7 @@ mod tests {
 			.find(|glyph| matches!(glyph.key, GlyphKey::Builtin { .. }))
 			.unwrap();
 
-		assert_eq!((builtin.col, builtin.x, builtin.y), (1, 8.0, 0.0));
+		assert_eq!((builtin.source, builtin.x, builtin.y), (1, 8.0, 0.0));
 		assert!(matches!(builtin.key, GlyphKey::Builtin { c: '─', width: 8, height: 19, .. }));
 	}
 }

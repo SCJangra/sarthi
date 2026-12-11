@@ -24,8 +24,8 @@ pub struct Glyph {
 	/// top for a glyph sarthi draws itself.
 	pub y: f32,
 
-	/// The column of the cell the glyph belongs to, so it's drawn in that cell's color.
-	pub col: u32,
+	/// The index of the cell or span the glyph belongs to, so it's drawn in that one's color.
+	pub source: u32,
 }
 
 /// Identifies the picture of a glyph, so it's rasterized once however often it's drawn.
