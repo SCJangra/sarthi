@@ -79,7 +79,12 @@ impl Shaper {
 	/// cluster, as the number of glyphs before it and their width.
 	fn lay_out(&mut self, fonts: &mut Fonts, font: FontId, spans: &[Span<'_>]) -> (Line, Vec<(usize, f32)>) {
 		let (mut line, mut cuts) = (Line::default(), Vec::new());
-		for segment in Segment::split_spans(spans, |text| fonts.face_of(font, text)) {
+		let face_of = |text: &str| match fonts.face_of(font, text) {
+			Some(face) => (Some(face), None),
+			// Drawn with the system's font that has its first character, as `shape_segment` does.
+			None => (None, text.chars().next().and_then(|c| fonts.fallback_family(c))),
+		};
+		for segment in Segment::split_spans(spans, face_of) {
 			let mut cluster = None;
 			for shaped in self.shape_segment(fonts, font, &segment) {
 				if cluster != Some(shaped.cluster) {
@@ -342,6 +347,18 @@ mod tests {
 			assert!(line.glyphs.is_empty());
 			assert_eq!(line.width, 0.0);
 		}
+	}
+
+	#[test]
+	fn system_font_text_after_a_character_no_font_has_is_drawn() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		// Liberation Sans lacks ⌘, which JetBrains Mono, among the system's fonts here, has.
+		let font = fonts.add(&["Liberation Sans".into()], TextSize::new(20.0)).unwrap();
+		let with = shaper.shape_line(&mut fonts, font, &spans(&[("\u{10FFFD}⌘⌘", false)]), None);
+		let without = shaper.shape_line(&mut fonts, font, &spans(&[("⌘⌘", false)]), None);
+		assert_eq!(with.glyphs.len(), 2);
+		assert_eq!(with.width, without.width);
+		assert!(without.width > 0.0);
 	}
 
 	#[test]

@@ -78,18 +78,24 @@ impl Segment {
 		segments
 	}
 
-	/// Splits a line of spans into segments, starting a new one wherever the face that draws its text changes, as
-	/// `face_of` says for each grapheme, the characters seen as one. Spaces are kept, since in a line they move what
-	/// follows.
-	pub fn split_spans(spans: &[Span<'_>], mut face_of: impl FnMut(&str) -> Option<u8>) -> Vec<Self> {
+	/// Splits a line of spans into segments, starting a new one wherever the face that draws its text changes. For
+	/// each grapheme, the characters seen as one, `face_of` says which chosen font draws it, and for one none has, the
+	/// family of the system's font that does, so text of different system fonts isn't drawn with one of them. Spaces
+	/// are kept, since in a line they move what follows.
+	pub fn split_spans(spans: &[Span<'_>], mut face_of: impl FnMut(&str) -> (Option<u8>, Option<String>)) -> Vec<Self> {
 		let mut segments = Vec::new();
 		let mut current: Option<Self> = None;
+		// The system's font that draws the current segment, if no chosen font does.
+		let mut current_fallback = None;
 
 		for (source, span) in (0..).zip(spans) {
 			for grapheme in span.text.graphemes(true) {
-				let face = face_of(grapheme);
-				if current.as_ref().is_some_and(|segment| segment.face != face) {
+				let (face, fallback) = face_of(grapheme);
+				let same_face =
+					current.as_ref().is_some_and(|segment| segment.face == face) && current_fallback == fallback;
+				if !same_face {
 					segments.extend(current.take());
+					current_fallback = fallback;
 				}
 				let segment = current.get_or_insert_with(|| Self::new(face));
 				segment.push(source, grapheme, span.bold, span.italic);
@@ -215,9 +221,21 @@ mod tests {
 	#[test]
 	fn a_combining_mark_stays_with_its_letter() {
 		let spans = [Span { text: "e\u{301}x", bold: false, italic: false }];
-		let segments = Segment::split_spans(&spans, |text| (text != "x").then_some(1));
+		let segments = Segment::split_spans(&spans, |text| ((text != "x").then_some(1), None));
 		assert_eq!(segments[0].text, "e\u{301}");
 		assert_eq!(segments[1].text, "x");
+	}
+
+	#[test]
+	fn text_of_each_system_font_is_a_segment_of_its_own() {
+		let spans = [Span { text: "⌘⌘日x", bold: false, italic: false }];
+		let segments = Segment::split_spans(&spans, |text| match text {
+			"⌘" => (None, Some("Symbols".to_owned())),
+			"日" => (None, Some("CJK".to_owned())),
+			_ => (Some(0), None),
+		});
+		let texts: Vec<_> = segments.iter().map(|segment| (segment.face, segment.text.as_str())).collect();
+		assert_eq!(texts, [(None, "⌘⌘"), (None, "日"), (Some(0), "x")]);
 	}
 
 	#[test]
