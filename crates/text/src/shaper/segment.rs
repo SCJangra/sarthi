@@ -6,18 +6,18 @@ use super::glyph::Cell;
 use crate::fonts::Run;
 use crate::rasterizer::Canvas;
 
-/// A run of cells shaped together, starting at column `col`, in chosen font `face` (see [`Run`]).
+/// Text shaped together, in chosen font `face` (see [`Run`]), from a row's cells or a line's spans.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Segment {
-	pub col: u32,
 	pub face: Option<u8>,
 	pub text: String,
 
 	/// Ranges of `text` drawn bold, italic, both or neither, as (range, bold, italic).
 	pub spans: Vec<(Range<usize>, bool, bool)>,
 
-	/// Where each cell's text starts in `text`, and the cell's column, in order.
-	pub cols: Vec<(usize, u32)>,
+	/// Where each source's text starts in `text`, and the source's index (a cell's column or a span's index), in
+	/// order.
+	pub sources: Vec<(usize, u32)>,
 }
 
 impl Segment {
@@ -52,8 +52,8 @@ impl Segment {
 			if let Run::Alone(face) = run_of(cell.text) {
 				segments.extend(current.take());
 				spaces = 0..0;
-				let mut segment = Self::new(col, face);
-				segment.push(col, cell);
+				let mut segment = Self::new(face);
+				segment.push(col, cell.text, cell.bold, cell.italic);
 				segments.push(segment);
 				continue;
 			}
@@ -63,8 +63,8 @@ impl Segment {
 			}
 			spaces = 0..0;
 
-			let segment = current.get_or_insert_with(|| Self::new(col, Some(0)));
-			segment.push(col, cell);
+			let segment = current.get_or_insert_with(|| Self::new(Some(0)));
+			segment.push(col, cell.text, cell.bold, cell.italic);
 
 			let double_width = cells.get(col as usize + 1).is_some_and(|next| next.text.is_empty());
 			if double_width {
@@ -76,24 +76,30 @@ impl Segment {
 		segments
 	}
 
-	/// The column of the cell whose text has byte `index` of `text`.
-	pub fn col_of(&self, index: usize) -> u32 {
-		let position = self.cols.partition_point(|&(start, _)| start <= index);
-		self.cols[position.saturating_sub(1)].1
+	/// The index of the source whose text has byte `index` of `text`.
+	pub fn source_of(&self, index: usize) -> u32 {
+		let position = self.sources.partition_point(|&(start, _)| start <= index);
+		self.sources[position.saturating_sub(1)].1
 	}
 
-	fn new(col: u32, face: Option<u8>) -> Self {
-		Self { col, face, text: String::new(), spans: Vec::new(), cols: Vec::new() }
+	pub fn new(face: Option<u8>) -> Self {
+		Self { face, text: String::new(), spans: Vec::new(), sources: Vec::new() }
 	}
 
-	fn push(&mut self, col: u32, cell: &Cell<'_>) {
+	/// Adds `text` of source `source`, drawn `bold` and `italic`. A source's text may be added in pieces, so a source
+	/// is mapped only where it starts.
+	pub fn push(&mut self, source: u32, text: &str, bold: bool, italic: bool) {
 		let start = self.text.len();
-		self.cols.push((start, col));
-		self.text.push_str(cell.text);
+		if self.sources.last().is_none_or(|&(_, last)| last != source) {
+			self.sources.push((start, source));
+		}
+		self.text.push_str(text);
 
 		match self.spans.last_mut() {
-			Some((range, bold, italic)) if (*bold, *italic) == (cell.bold, cell.italic) => range.end = self.text.len(),
-			_ => self.spans.push((start..self.text.len(), cell.bold, cell.italic)),
+			Some((range, last_bold, last_italic)) if (*last_bold, *last_italic) == (bold, italic) => {
+				range.end = self.text.len()
+			},
+			_ => self.spans.push((start..self.text.len(), bold, italic)),
 		}
 	}
 
@@ -101,7 +107,7 @@ impl Segment {
 	/// long.
 	fn push_spaces(&mut self, cols: Range<u32>) {
 		for col in cols {
-			self.cols.push((self.text.len(), col));
+			self.sources.push((self.text.len(), col));
 			self.text.push(' ');
 		}
 		if let Some((range, ..)) = self.spans.last_mut() {
@@ -130,7 +136,7 @@ mod tests {
 	fn plain_row_is_one_segment() {
 		let segments = Segment::split(&cells(&["a", "b", "c"]), main_font);
 		assert_eq!(segments.len(), 1);
-		assert_eq!((segments[0].col, segments[0].text.as_str()), (0, "abc"));
+		assert_eq!((segments[0].source_of(0), segments[0].text.as_str()), (0, "abc"));
 		assert_eq!(segments[0].spans, [(0..3, false, false)]);
 	}
 
@@ -145,7 +151,10 @@ mod tests {
 	#[test]
 	fn double_width_character_ends_a_segment() {
 		let segments = Segment::split(&cells(&["a", "日", "", "b"]), main_font);
-		let texts: Vec<_> = segments.iter().map(|segment| (segment.col, segment.text.as_str())).collect();
+		let texts: Vec<_> = segments
+			.iter()
+			.map(|segment| (segment.source_of(0), segment.text.as_str()))
+			.collect();
 		assert_eq!(texts, [(0, "a日"), (3, "b")]);
 	}
 
@@ -154,7 +163,7 @@ mod tests {
 		let segments = Segment::split(&cells(&["a", "→", "b"]), ascii_only);
 		let texts: Vec<_> = segments
 			.iter()
-			.map(|segment| (segment.col, segment.face, segment.text.as_str()))
+			.map(|segment| (segment.source_of(0), segment.face, segment.text.as_str()))
 			.collect();
 		assert_eq!(texts, [(0, Some(0), "a"), (1, None, "→"), (2, Some(0), "b")]);
 	}
@@ -162,7 +171,7 @@ mod tests {
 	#[test]
 	fn leading_and_trailing_spaces_are_left_out() {
 		let segments = Segment::split(&cells(&[" ", "a", " ", "b", " ", " "]), main_font);
-		assert_eq!((segments[0].col, segments[0].text.as_str()), (1, "a b"));
+		assert_eq!((segments[0].source_of(0), segments[0].text.as_str()), (1, "a b"));
 	}
 
 	#[test]
@@ -176,7 +185,18 @@ mod tests {
 		let segments = Segment::split(&cells(&["é", " ", "b"]), main_font);
 		let segment = &segments[0];
 		assert_eq!(segment.text, "é b");
-		assert_eq!((segment.col_of(0), segment.col_of(2), segment.col_of(3)), (0, 1, 2));
+		assert_eq!((segment.source_of(0), segment.source_of(2), segment.source_of(3)), (0, 1, 2));
+	}
+
+	#[test]
+	fn text_of_one_source_is_mapped_once() {
+		let mut segment = Segment::new(Some(0));
+		segment.push(0, "a", false, false);
+		segment.push(0, "b", false, false);
+		segment.push(1, "c", true, false);
+		assert_eq!(segment.sources, [(0, 0), (2, 1)]);
+		assert_eq!((segment.source_of(1), segment.source_of(2)), (0, 1));
+		assert_eq!(segment.spans, [(0..2, false, false), (2..3, true, false)]);
 	}
 
 	#[test]

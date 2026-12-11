@@ -123,6 +123,13 @@ impl Fonts {
 		self.sets[index].run_of(&mut self.faces, text)
 	}
 
+	/// Which chosen font of set `font` draws `text`, one grapheme, or `None` for the system's fonts (see
+	/// [`FontSet::face_of`]).
+	pub(crate) fn face_of(&mut self, font: FontId, text: &str) -> Option<u8> {
+		let index = self.index(font);
+		self.sets[index].face_of(&mut self.faces, text)
+	}
+
 	/// The face of `family` closest to `bold` and `italic`, and the weight to draw it at.
 	pub(crate) fn variant(&mut self, family: &str, bold: bool, italic: bool) -> Option<(FaceId, u16)> {
 		let face = self.faces.find(family, if bold { 700 } else { 400 }, italic)?;

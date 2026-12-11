@@ -61,7 +61,7 @@ impl Shaper {
 			let text = &segment.text[range.clone()];
 			self.shape_span(fonts, face, weight, text, |cluster, advance, glyph, offset| {
 				let index = range.start + cluster;
-				let col = segment.col_of(index);
+				let col = segment.source_of(index);
 				let key = GlyphKey::Font { face, glyph, size: font_size.to_bits(), weight };
 				let x = col as f32 * cell_width + advance * font_size + offset.0 * font_size;
 				glyphs.push(Glyph { key, x, y: baseline - offset.1 * font_size, source: col });

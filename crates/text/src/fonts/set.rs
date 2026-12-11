@@ -151,7 +151,7 @@ impl FontSet {
 
 	/// Which chosen font draws `text`, one cell's characters. It is the index of the first that has them all, or
 	/// `None` if none has, for the system's fonts.
-	fn face_of(&mut self, faces: &mut Faces, text: &str) -> Option<u8> {
+	pub fn face_of(&mut self, faces: &mut Faces, text: &str) -> Option<u8> {
 		let chosen = &self.faces;
 		let coverage = text.chars().fold(u32::MAX, |coverage, c| {
 			coverage
