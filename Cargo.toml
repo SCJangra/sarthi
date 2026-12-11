@@ -56,6 +56,8 @@ fontdb = "0.24"
 harfrust = "0.16"
 # sarthi-text reads font metrics with it and rasterizes glyphs, colour emoji included.
 swash = "0.2"
+# sarthi-text splits a line's text into the characters as they're seen, so each is drawn in one face.
+unicode-segmentation = "1"
 
 [workspace.package]
 version = "0.1.0"

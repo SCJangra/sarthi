@@ -19,6 +19,11 @@ impl Bundled {
 		include_bytes!("../../assets/fonts/JetBrainsMono[wght].ttf"),
 		include_bytes!("../../assets/fonts/JetBrainsMono-Italic[wght].ttf"),
 	];
+
+	/// A proportional face, Liberation Sans, for tests of text laid out at its fonts' own advances (license:
+	/// `assets/fonts/tests/LICENSE`).
+	#[cfg(test)]
+	pub const TEST_FACE: &[u8] = include_bytes!("../../assets/fonts/tests/LiberationSans-Regular.ttf");
 }
 
 /// The faces sarthi knows of, and what's been found and loaded of them.
@@ -47,6 +52,8 @@ impl Faces {
 		for face in Bundled::FACES {
 			database.load_font_source(Source::Binary(Arc::new(face)));
 		}
+		#[cfg(test)]
+		database.load_font_source(Source::Binary(Arc::new(Bundled::TEST_FACE)));
 		Self {
 			database,
 			found: FxHashMap::default(),

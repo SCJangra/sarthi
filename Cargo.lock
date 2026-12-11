@@ -2176,6 +2176,7 @@ dependencies = [
  "smart-default",
  "swash",
  "thiserror 2.0.18",
+ "unicode-segmentation",
  "zeno",
 ]
 

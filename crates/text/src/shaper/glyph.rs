@@ -1,4 +1,4 @@
-//! What the shaper takes, a row of cells, and what it gives, glyphs placed in the row.
+//! What the shaper takes, a row of cells or a line of spans, and what it gives, glyphs placed in the row or line.
 
 use crate::fonts::FaceId;
 
@@ -11,17 +11,26 @@ pub struct Cell<'a> {
 	pub italic: bool,
 }
 
-/// A glyph placed in a row.
+/// A piece of a line's text in one style. Unlike a [`Cell`], it can hold any amount of text, and an empty one draws
+/// nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span<'a> {
+	pub text: &'a str,
+	pub bold: bool,
+	pub italic: bool,
+}
+
+/// A glyph placed in a row or a line.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Glyph {
 	/// The picture the glyph is drawn with, which [`Rasterizer::image`](crate::Rasterizer::image) makes.
 	pub key: GlyphKey,
 
-	/// Pixels from the row's left edge to the glyph's origin.
+	/// Pixels from the row's or line's left edge to the glyph's origin.
 	pub x: f32,
 
-	/// Pixels from the row's top to the glyph's origin, which is on the baseline for a font's glyph and at the cell's
-	/// top for a glyph sarthi draws itself.
+	/// Pixels from the row's or line's top to the glyph's origin, which is on the baseline for a font's glyph and
+	/// at the cell's top for a glyph sarthi draws itself.
 	pub y: f32,
 
 	/// The index of the cell or span the glyph belongs to, so it's drawn in that one's color.

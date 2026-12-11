@@ -1,17 +1,20 @@
-//! Shapes rows of cells into glyphs with harfrust: which glyphs a row's text is drawn with, in which faces, and where.
+//! Shapes rows of cells and lines of spans into glyphs with harfrust: which glyphs their text is drawn with, in which
+//! faces, and where.
 
 mod glyph;
+mod line;
 mod segment;
 mod shaped_glyph;
 
-pub use glyph::{Cell, Glyph, GlyphKey};
+pub use glyph::{Cell, Glyph, GlyphKey, Span};
+pub use line::Line;
 use segment::Segment;
 use shaped_glyph::ShapedGlyph;
 
 use crate::fonts::{FaceId, FontId, Fonts};
 use crate::rasterizer::Canvas;
 
-/// Shapes rows of cells into glyphs.
+/// Shapes rows of cells and lines of spans into glyphs.
 #[derive(Default)]
 pub struct Shaper {
 	/// harfrust's buffer, kept between rows so its memory is reused.
@@ -59,6 +62,22 @@ impl Shaper {
 		glyphs
 	}
 
+	/// A line of `spans` in set `font`'s text, each glyph placed after the one before it by its advance, so a
+	/// proportional font is drawn as it's meant to be. A glyph's source is the index of its span.
+	pub fn shape_line(&mut self, fonts: &mut Fonts, font: FontId, spans: &[Span<'_>], max_width: Option<f32>) -> Line {
+		let mut line = Line::default();
+		for segment in Segment::split_spans(spans, |text| fonts.face_of(font, text)) {
+			for shaped in self.shape_segment(fonts, font, &segment) {
+				let source = segment.source_of(shaped.cluster);
+				line.glyphs
+					.push(Glyph { key: shaped.key, x: line.width + shaped.offset, y: shaped.y, source });
+				line.width += shaped.advance;
+			}
+		}
+		let _ = max_width; // Task 5
+		line
+	}
+
 	/// The glyphs of `segment` in set `font`'s text, in the order they're drawn. It's shaped a span at a time, since
 	/// each span may be drawn with another face.
 	fn shape_segment(&mut self, fonts: &mut Fonts, font: FontId, segment: &Segment) -> &[ShapedGlyph] {
@@ -97,8 +116,8 @@ impl Shaper {
 		}
 	}
 
-	/// Shapes `text` in `face` at `weight`, calling `place` with each glyph's cluster (its byte in `text`), its advance,
-	/// its id and its offset, the distances at a font size of 1 pixel.
+	/// Shapes `text` in `face` at `weight`, calling `place` with each glyph's cluster (its byte in `text`), its
+	/// advance, its id and its offset, the distances at a font size of 1 pixel.
 	fn shape_span(
 		&mut self,
 		fonts: &mut Fonts,
@@ -129,9 +148,97 @@ impl Shaper {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::TextSize;
 
 	fn row(texts: &[&'static str]) -> Vec<Cell<'static>> {
 		texts.iter().map(|&text| Cell { text, bold: false, italic: false }).collect()
+	}
+
+	/// Spans of `texts`, each as (text, bold).
+	fn spans(texts: &[(&'static str, bool)]) -> Vec<Span<'static>> {
+		texts.iter().map(|&(text, bold)| Span { text, bold, italic: false }).collect()
+	}
+
+	/// A set of the proportional test face, then JetBrains Mono for what it lacks.
+	fn sans(fonts: &mut Fonts) -> FontId {
+		fonts
+			.add(&["Liberation Sans".into(), "JetBrains Mono".into()], TextSize::new(20.0))
+			.unwrap()
+	}
+
+	fn face(glyph: &Glyph) -> FaceId {
+		match glyph.key {
+			GlyphKey::Font { face, .. } => face,
+			GlyphKey::Builtin { .. } => panic!("a line has no builtin glyphs"),
+		}
+	}
+
+	#[test]
+	fn a_line_advances_by_its_glyphs() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		let line = shaper.shape_line(&mut fonts, font, &spans(&[("il", false), ("WM", false)]), None);
+		let x: Vec<f32> = line.glyphs.iter().map(|glyph| glyph.x).collect();
+		assert!(x[1] - x[0] < x[3] - x[2]);
+		assert!(line.width > x[3]);
+		assert_eq!(line.glyphs.iter().map(|glyph| glyph.source).collect::<Vec<_>>(), [0, 0, 1, 1]);
+	}
+
+	#[test]
+	fn kerning_is_applied() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		let mut width = |text| shaper.shape_line(&mut fonts, font, &spans(&[(text, false)]), None).width;
+		assert!(width("AV") < width("A") + width("V"));
+	}
+
+	#[test]
+	fn spaces_move_what_follows() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		let spaced = shaper.shape_line(&mut fonts, font, &spans(&[("a b", false)]), None);
+		let joined = shaper.shape_line(&mut fonts, font, &spans(&[("ab", false)]), None);
+		assert!(spaced.glyphs.last().unwrap().x > joined.glyphs.last().unwrap().x);
+		assert!(shaper.shape_line(&mut fonts, font, &spans(&[("  ", false)]), None).width > 0.0);
+	}
+
+	#[test]
+	fn characters_the_first_family_lacks_fall_back_within_the_line() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		// JetBrains Mono has ⌘, and Liberation Sans hasn't.
+		assert_eq!(fonts.face_of(font, "⌘"), Some(1));
+		let line = shaper.shape_line(&mut fonts, font, &spans(&[("a⌘b", false)]), None);
+		assert_ne!(face(&line.glyphs[0]), face(&line.glyphs[1]));
+		assert_eq!(face(&line.glyphs[0]), face(&line.glyphs[2]));
+		assert!(line.glyphs[0].x < line.glyphs[1].x && line.glyphs[1].x < line.glyphs[2].x);
+	}
+
+	#[test]
+	fn bold_spans_are_drawn_at_their_weight() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let line = shaper.shape_line(&mut fonts, FontId::MAIN, &spans(&[("a", false), ("b", true)]), None);
+		assert!(matches!(line.glyphs[1].key, GlyphKey::Font { weight: 700, .. }));
+	}
+
+	#[test]
+	fn no_text_is_an_empty_line() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		for spans in [vec![], spans(&[("", false), ("", true)])] {
+			let line = shaper.shape_line(&mut fonts, FontId::MAIN, &spans, None);
+			assert!(line.glyphs.is_empty());
+			assert_eq!(line.width, 0.0);
+		}
+	}
+
+	#[test]
+	fn a_character_no_font_has_takes_no_space() {
+		let (mut fonts, mut shaper) = (Fonts::new(), Shaper::new());
+		let font = sans(&mut fonts);
+		let with = shaper.shape_line(&mut fonts, font, &spans(&[("a\u{10FFFD}b", false)]), None);
+		let without = shaper.shape_line(&mut fonts, font, &spans(&[("ab", false)]), None);
+		assert_eq!(with.glyphs.len(), 2);
+		assert_eq!(with.width, without.width);
 	}
 
 	#[test]
